@@ -152,7 +152,7 @@ ${estado.admin ? `<section class="card config-secao">
             <div class="campo">
               <label for="senha_nova">Nova senha</label>
               <input id="senha_nova" type="password" data-senha-nova autocomplete="new-password" />
-              <span class="campo-dica">Pelo menos 6 caracteres.</span>
+              <span class="campo-dica">Pelo menos 8 caracteres.</span>
             </div>
           </div>
 
@@ -304,8 +304,8 @@ ${estado.admin ? `<section class="card config-secao">
     const atual = main.querySelector('[data-senha-atual]')?.value || '';
     const nova = main.querySelector('[data-senha-nova]')?.value || '';
 
-    if (nova.length < 6) {
-      toast('A nova senha precisa ter pelo menos 6 caracteres.', 'erro');
+    if (nova.length < 8) {
+      toast('A nova senha precisa ter pelo menos 8 caracteres.', 'erro');
       return;
     }
     if (!atual) {
@@ -379,7 +379,7 @@ async function renderEmpresasAdmin(main) {
       const email = sec.querySelector('[data-novo-email]').value.trim();
       const cnpj = sec.querySelector('[data-novo-cnpj]').value.trim();
       const senha = sec.querySelector('[data-novo-senha]').value;
-      if (nome.length < 2 || !email || senha.length < 6) { toast('Preencha nome, e-mail e senha (mín. 6).', 'erro'); return; }
+      if (nome.length < 2 || !email || senha.length < 8) { toast('Preencha nome, e-mail e senha (mín. 8).', 'erro'); return; }
       try { await api('/api/empresas', { method: 'POST', body: JSON.stringify({ nome, email, cnpj, senha }) }); toast('Empresa cadastrada.', 'ok'); await recarregar(); }
       catch (e) { toast(e.message || 'Falha ao cadastrar.', 'erro'); }
     });
@@ -390,7 +390,7 @@ async function renderEmpresasAdmin(main) {
     }));
 
     sec.querySelectorAll('[data-emp-senha]').forEach((b) => b.addEventListener('click', async () => {
-      const nova = prompt('Nova senha para a empresa (mín. 6 caracteres):');
+      const nova = prompt('Nova senha para a empresa (mín. 8 caracteres):');
       if (!nova) return;
       try { await api('/api/empresas/' + b.dataset.empSenha + '/senha', { method: 'POST', body: JSON.stringify({ senha: nova }) }); toast('Senha redefinida.', 'ok'); }
       catch (e) { toast(e.message || 'Falha.', 'erro'); }

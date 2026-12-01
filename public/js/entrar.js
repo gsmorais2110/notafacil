@@ -57,8 +57,8 @@
           evento.preventDefault();
           mostrarErro('');
 
-          if (senha.value.length < (primeiroAcesso ? 6 : 1)) {
-            mostrarErro(primeiroAcesso ? 'A senha precisa ter pelo menos 6 caracteres.' : 'Digite a senha.');
+          if (senha.value.length < (primeiroAcesso ? 8 : 1)) {
+            mostrarErro(primeiroAcesso ? 'A senha precisa ter pelo menos 8 caracteres.' : 'Digite a senha.');
             senha.focus();
             return;
           }

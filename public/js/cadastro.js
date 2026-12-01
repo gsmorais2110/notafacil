@@ -16,7 +16,7 @@
 
           if (nome.length < 2) { mostrarErro('Informe o nome da empresa.'); return; }
           if (!email) { mostrarErro('Informe o e-mail.'); return; }
-          if (senha.length < 6) { mostrarErro('A senha precisa ter pelo menos 6 caracteres.'); return; }
+          if (senha.length < 8) { mostrarErro('A senha precisa ter pelo menos 8 caracteres.'); return; }
           if (senha !== confirmar) { mostrarErro('As duas senhas não são iguais.'); return; }
 
           enviar.disabled = true;
