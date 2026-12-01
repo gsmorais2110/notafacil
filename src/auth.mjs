@@ -1,14 +1,47 @@
 // Senha de acesso e sessões assinadas, sem dependências externas.
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { gravarConfig, lerConfig } from './db.mjs';
 
 export const COOKIE_SESSAO = 'notafacil_sessao';
 
 const DIAS_SESSAO = 30;
-const MIN_SENHA = 6;
+const MIN_SENHA = 8;
 const MAX_SENHA = 200;
 const JANELA_TENTATIVAS = 10 * 60 * 1000;
 const MAX_TENTATIVAS = 10;
+
+// Cache curto do estado da empresa (ativo + versão da senha). Uma empresa só
+// pode continuar usando a sessão se ainda existir, estiver ativa e se a senha
+// não tiver sido trocada depois do login.
+const TTL_EMPRESA = 60 * 1000;
+const cacheEmpresas = new Map();
+
+export function limparCacheEmpresas(id = null) {
+  if (id === null || id === undefined) cacheEmpresas.clear();
+  else cacheEmpresas.delete(Number(id));
+}
+
+function impressaoSenha(senhaGuardada) {
+  return createHash('sha256').update(String(senhaGuardada ?? '')).digest('hex').slice(0, 16);
+}
+
+async function estadoEmpresa(db, id) {
+  const agora = Date.now();
+  const guardado = cacheEmpresas.get(id);
+  if (guardado && guardado.expiraEm > agora) return guardado.estado;
+
+  const { rows } = await db.consultar(
+    'SELECT ativo, senha FROM notafacil_empresas WHERE id = $1',
+    [id]
+  );
+  const linha = rows[0];
+  const estado = linha
+    ? { ativo: Boolean(linha.ativo), versao: impressaoSenha(linha.senha) }
+    : null;
+
+  cacheEmpresas.set(id, { estado, expiraEm: agora + TTL_EMPRESA });
+  return estado;
+}
 
 export async function temSenha(db) {
   const cfg = await lerConfig(db);
@@ -65,9 +98,18 @@ function assinar(segredoValor, dado) {
 export async function criarToken(db, identidade = { role: 'admin', id: null }) {
   const seg = await segredo(db);
   const expira = Date.now() + DIAS_SESSAO * 24 * 60 * 60 * 1000;
+
+  let versao = null;
+  if (identidade.role === 'empresa') {
+    const estado = await estadoEmpresa(db, Number(identidade.id));
+    if (!estado || !estado.ativo) throw new Error('Empresa inativa.');
+    versao = estado.versao;
+  }
+
   const payload = base64url({
     role: identidade.role === 'empresa' ? 'empresa' : 'admin',
     id: identidade.role === 'empresa' ? Number(identidade.id) : null,
+    v: versao,
     exp: expira,
   });
   const assinatura = assinar(seg, payload);
@@ -102,6 +144,10 @@ export async function tokenValido(db, token) {
     if (payload.role === 'empresa') {
       const id = Number(payload.id);
       if (!Number.isFinite(id)) return false;
+      const estado = await estadoEmpresa(db, id);
+      // Empresa excluída/desativada ou senha trocada derrubam a sessão.
+      if (!estado || !estado.ativo) return false;
+      if (!payload.v || payload.v !== estado.versao) return false;
       return { role: 'empresa', id };
     }
     return { role: 'admin', id: null };
@@ -146,34 +192,37 @@ export function cookieLimpar(seguro) {
   return `${COOKIE_SESSAO}=; ${atributosCookie(seguro)}; Max-Age=0`;
 }
 
-export function criarLimitador() {
+export function criarLimitador({
+  janelaMs = JANELA_TENTATIVAS,
+  maximo = MAX_TENTATIVAS,
+} = {}) {
   const tentativas = new Map();
 
   function limpar() {
     const agora = Date.now();
-    for (const [ip, dados] of tentativas) {
-      if (agora - dados.desde > JANELA_TENTATIVAS) tentativas.delete(ip);
+    for (const [chave, dados] of tentativas) {
+      if (agora - dados.desde > janelaMs) tentativas.delete(chave);
     }
   }
 
   return {
-    bloqueado(ip) {
+    bloqueado(chave) {
       limpar();
-      const dados = tentativas.get(ip);
-      return Boolean(dados && dados.qtd >= MAX_TENTATIVAS);
+      const dados = tentativas.get(chave);
+      return Boolean(dados && dados.qtd >= maximo);
     },
-    falhou(ip) {
+    falhou(chave) {
       limpar();
       const agora = Date.now();
-      const dados = tentativas.get(ip);
-      if (!dados || agora - dados.desde > JANELA_TENTATIVAS) {
-        tentativas.set(ip, { qtd: 1, desde: agora });
+      const dados = tentativas.get(chave);
+      if (!dados || agora - dados.desde > janelaMs) {
+        tentativas.set(chave, { qtd: 1, desde: agora });
       } else {
         dados.qtd += 1;
       }
     },
-    acertou(ip) {
-      tentativas.delete(ip);
+    acertou(chave) {
+      tentativas.delete(chave);
     },
   };
 }

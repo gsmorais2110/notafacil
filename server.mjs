@@ -47,6 +47,7 @@ import {
   criarToken,
   definirSenha,
   lerCookie,
+  limparCacheEmpresas,
   requisicaoSegura,
   temSenha,
   tokenValido,
@@ -75,6 +76,12 @@ const VERSAO = '2.0.0';
 
 const db = await abrirBanco();
 const limitadorLogin = criarLimitador();
+// Limites por conta (valem mesmo se o atacante trocar de IP) para não deixar
+// a senha do admin nem a de uma empresa sob ataque indefinido.
+const limitadorConta = criarLimitador({ janelaMs: 15 * 60 * 1000, maximo: 50 });
+const limitadorCadastro = criarLimitador({ janelaMs: 60 * 60 * 1000, maximo: 5 });
+const limitadorAcoes = criarLimitador({ janelaMs: 5 * 60 * 1000, maximo: 60 });
+const limitadorIA = criarLimitador({ janelaMs: 5 * 60 * 1000, maximo: 20 });
 
 const ROTULO_DADOS = storageConfigurado() ? 'Supabase (nuvem)' : 'Supabase (sem fotos)';
 
@@ -106,6 +113,43 @@ class HttpError extends Error {
     this.status = status;
     this.extra = extra;
   }
+}
+
+// Origem das fotos assinadas (Supabase Storage) liberada no CSP.
+const ORIGEM_SUPABASE = (() => {
+  try {
+    const url = new URL(String(process.env.SUPABASE_URL || ''));
+    return url.protocol === 'https:' ? ` ${url.origin}` : '';
+  } catch {
+    return '';
+  }
+})();
+
+function cabecalhosSeguranca(res, seguro) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=()');
+  const csp = [
+    "default-src 'self'",
+    `img-src 'self' data: blob:${ORIGEM_SUPABASE}`,
+    `connect-src 'self'${ORIGEM_SUPABASE}`,
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ];
+  if (seguro) csp.push('upgrade-insecure-requests');
+  res.setHeader('Content-Security-Policy', csp.join('; '));
+  if (seguro) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  return seguro;
 }
 
 function responderJson(res, status, dados) {
@@ -262,7 +306,10 @@ function filtrosDaUrl(url) {
 }
 
 function csvCampo(valor) {
-  return `"${String(valor ?? '').replace(/"/g, '""')}"`;
+  let texto = String(valor ?? '');
+  // Evita que um campo vindo da nota vire fórmula ao abrir o CSV no Excel.
+  if (/^[=+\-@\t\r]/.test(texto)) texto = `'${texto}`;
+  return `"${texto.replace(/"/g, '""')}"`;
 }
 
 function gerarCsv(notas) {
@@ -322,7 +369,36 @@ function gerarCsv(notas) {
 const PAGINA_LOGIN = path.join(PUBLICO, 'entrar.html');
 
 function ipDaRequisicao(req) {
+  // Atrás do proxy do Render o socket é sempre do proxy: o IP real vem no
+  // X-Forwarded-For. Assim uma tentativa de terceiros não bloqueia o login de
+  // todo mundo (antes todas as requisições caíam no mesmo balde).
+  const encaminhado = String(req.headers?.['x-forwarded-for'] || '')
+    .split(',')[0]
+    .trim();
+  if (/^[0-9a-fA-F:.]{3,45}$/.test(encaminhado)) return encaminhado;
   return req.socket?.remoteAddress || 'desconhecido';
+}
+
+function origemPermitida(req) {
+  const origem = req.headers?.origin;
+  if (!origem) return true; // clientes que não mandam Origin (curl, apps)
+  try {
+    return new URL(String(origem)).host === String(req.headers?.host || '');
+  } catch {
+    return false;
+  }
+}
+
+// Limite de uso por sessão: protege a cota de CPU do servidor e a chave de IA
+// sem punir outras empresas.
+function limitarAcao(req, limitador, rotulo) {
+  const identidade = req.identidade;
+  const dono = identidade ? `${identidade.role}:${identidade.id ?? 'admin'}` : 'anon';
+  const chave = `${rotulo}|${dono}|${ipDaRequisicao(req)}`;
+  if (limitador.bloqueado(chave)) {
+    throw new HttpError(429, 'Muitas ações em pouco tempo. Aguarde um instante.');
+  }
+  limitador.falhou(chave);
 }
 
 async function tratarAutenticacao(req, res, caminho, metodo) {
@@ -361,15 +437,19 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
       throw new HttpError(409, 'Crie uma senha antes de entrar.', { codigo: 'sem_senha' });
     }
     const ip = ipDaRequisicao(req);
-    if (limitadorLogin.bloqueado(ip)) {
+    const porIp = `admin|${ip}`;
+    const porConta = 'admin';
+    if (limitadorLogin.bloqueado(porIp) || limitadorConta.bloqueado(porConta)) {
       throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
     }
     const body = await lerJson(req, 16 * 1024);
     if (!(await conferirSenha(db, body.senha))) {
-      limitadorLogin.falhou(ip);
+      limitadorLogin.falhou(porIp);
+      limitadorConta.falhou(porConta);
       throw new HttpError(401, 'Senha incorreta.');
     }
-    limitadorLogin.acertou(ip);
+    limitadorLogin.acertou(porIp);
+    limitadorConta.acertou(porConta);
     const { token, maxAge } = await criarToken(db, { role: 'admin' });
     res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
     responderJson(res, 200, { ok: true });
@@ -379,8 +459,8 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
   // ---- Cadastro por empresa (público) ----
   if (caminho === '/api/cadastro-empresa' && metodo === 'POST') {
     const ip = ipDaRequisicao(req);
-    if (limitadorLogin.bloqueado(ip)) {
-      throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+    if (limitadorCadastro.bloqueado(ip) || limitadorLogin.bloqueado(`cadastro|${ip}`)) {
+      throw new HttpError(429, 'Muitas contas criadas deste endereço. Tente mais tarde.');
     }
     const body = await lerJson(req, 16 * 1024);
     try {
@@ -389,7 +469,8 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
       res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
       responderJson(res, 201, { ok: true, empresa });
     } catch (erro) {
-      limitadorLogin.falhou(ip);
+      limitadorCadastro.falhou(ip);
+      limitadorLogin.falhou(`cadastro|${ip}`);
       throw new HttpError(400, erro.message);
     }
     return true;
@@ -398,16 +479,22 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
   // ---- Login por empresa (público) ----
   if (caminho === '/api/entrar-empresa' && metodo === 'POST') {
     const ip = ipDaRequisicao(req);
-    if (limitadorLogin.bloqueado(ip)) {
+    if (limitadorLogin.bloqueado(`empresa|${ip}`)) {
       throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
     }
     const body = await lerJson(req, 16 * 1024);
+    const chaveConta = `empresa-conta|${String(body.email || '').trim().toLowerCase()}`;
+    if (limitadorConta.bloqueado(chaveConta)) {
+      throw new HttpError(429, 'Muitas tentativas para esta conta. Aguarde alguns minutos.');
+    }
     const empresa = await conferirEmpresa(db, body.email, body.senha);
     if (!empresa) {
-      limitadorLogin.falhou(ip);
+      limitadorLogin.falhou(`empresa|${ip}`);
+      limitadorConta.falhou(chaveConta);
       throw new HttpError(401, 'E-mail ou senha incorretos.');
     }
-    limitadorLogin.acertou(ip);
+    limitadorLogin.acertou(`empresa|${ip}`);
+    limitadorConta.acertou(chaveConta);
     const { token, maxAge } = await criarToken(db, { role: 'empresa', id: empresa.id });
     res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
     responderJson(res, 200, { ok: true, empresa });
@@ -442,6 +529,7 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
       try {
         const empresa = await atualizarEmpresa(db, id, body);
         if (!empresa) throw new HttpError(404, 'Empresa não encontrada.');
+        limparCacheEmpresas(id);
         responderJson(res, 200, { ok: true, empresa });
       } catch (erro) {
         if (erro instanceof HttpError) throw erro;
@@ -459,6 +547,8 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
     try {
       const ok = await definirEmpresaSenha(db, id, body.senha);
       if (!ok) throw new HttpError(404, 'Empresa não encontrada.');
+      // Senha trocada encerra as sessões abertas daquela empresa.
+      limparCacheEmpresas(id);
       responderJson(res, 200, { ok: true });
     } catch (erro) {
       if (erro instanceof HttpError) throw erro;
@@ -470,9 +560,17 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
   if (empresaMatch && metodo === 'DELETE') {
     if (!req.admin) throw new HttpError(403, 'Apenas o administrador.');
     const id = Number(empresaMatch[1]);
-    const removida = await excluirEmpresa(db, id);
+    // Excluir a empresa apaga as notas dela e as fotos no Storage.
+    const { removida, arquivos } = await excluirEmpresa(db, id);
     if (!removida) throw new HttpError(404, 'Empresa não encontrada.');
-    responderJson(res, 200, { ok: true });
+    limparCacheEmpresas(id);
+    for (const linha of arquivos || []) {
+      await apagarImagem(linha.foto_arquivo);
+      if (linha.thumb_arquivo && linha.thumb_arquivo !== linha.foto_arquivo) {
+        await apagarImagem(linha.thumb_arquivo);
+      }
+    }
+    responderJson(res, 200, { ok: true, notas_excluidas: (arquivos || []).length });
     return true;
   }
 
@@ -529,6 +627,11 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
 
   if (sessaoOk) return false;
 
+  // Arquivos estáticos que a própria tela de login/cadastro precisa antes de
+  // existir sessão. Sem isso a página de entrada ficaria sem o script.
+  const PUBLICOS = new Set(['/js/entrar.js', '/js/cadastro.js', '/favicon.svg']);
+  if (metodo === 'GET' && PUBLICOS.has(caminho)) return false;
+
   const querHtml =
     metodo === 'GET' &&
     (caminho === '/' ||
@@ -554,6 +657,11 @@ async function rotear(req, res) {
   }
   const metodo = req.method || 'GET';
 
+  // Requisições que mudam dados só valem quando vêm da própria página.
+  if (metodo !== 'GET' && metodo !== 'HEAD' && !origemPermitida(req)) {
+    throw new HttpError(403, 'Origem não permitida.');
+  }
+
   if (await tratarAutenticacao(req, res, caminho, metodo)) return;
 
   if (metodo === 'GET' && (caminho === '/' || caminho === '/index.html')) {
@@ -566,9 +674,12 @@ async function rotear(req, res) {
     if (!/^[A-Za-z0-9._-]+$/.test(nome) || nome.startsWith('.')) {
       throw new HttpError(404, 'Foto não encontrada.');
     }
+    // Confere se a foto pertence à empresa da sessão antes de buscar no Storage.
+    if (!(await fotoPermitida(db, nome, req.escopo ?? null))) {
+      throw new HttpError(404, 'Foto não encontrada.');
+    }
     const imagem = await lerImagem(nome);
     if (!imagem) throw new HttpError(404, 'Foto não encontrada.');
-    if (!(await fotoPermitida(db, nome, req.escopo ?? null))) throw new HttpError(404, 'Foto não encontrada.');
     res.writeHead(200, {
       'Content-Type': imagem.contentType,
       'Content-Length': imagem.buffer.length,
@@ -611,6 +722,7 @@ async function rotear(req, res) {
   }
 
   if (caminho === '/api/notas' && metodo === 'POST') {
+    limitarAcao(req, limitadorAcoes, 'nota-nova');
     const body = await lerJson(req);
     if (typeof body.foto !== 'string' || !body.foto) {
       throw new HttpError(400, 'A foto da nota é obrigatória.');
@@ -755,12 +867,14 @@ async function rotear(req, res) {
   }
 
   if (caminho === '/api/ia/testar' && metodo === 'POST') {
+    limitarAcao(req, limitadorIA, 'ia-testar');
     const resultado = await testarConexao(await configIA(db));
     responderJson(res, 200, resultado);
     return;
   }
 
   if (caminho === '/api/ia/extrair' && metodo === 'POST') {
+    limitarAcao(req, limitadorIA, 'ia-extrair');
     const body = await lerJson(req);
     try {
       const resultado = await extrairNota(await configIA(db), body.imagem);
@@ -796,6 +910,7 @@ async function rotear(req, res) {
 
 const servidor = http.createServer(async (req, res) => {
   try {
+    cabecalhosSeguranca(res, requisicaoSegura(req));
     await rotear(req, res);
   } catch (erro) {
     if (res.headersSent) {

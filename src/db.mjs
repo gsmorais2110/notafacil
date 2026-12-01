@@ -665,7 +665,7 @@ export async function criarEmpresa(db, entrada) {
 
   if (nome.length < 2) throw new Error('Informe o nome da empresa.');
   if (!EMAIL_RE.test(email)) throw new Error('E-mail inválido.');
-  if (senha.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+  if (senha.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
   if (senha.length > 200) throw new Error('A senha é muito longa.');
 
   const agora = agoraISO();
@@ -727,7 +727,7 @@ export async function atualizarEmpresa(db, id, dados) {
 
 export async function definirEmpresaSenha(db, id, senha) {
   const texto = String(senha ?? '');
-  if (texto.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+  if (texto.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
   if (texto.length > 200) throw new Error('A senha é muito longa.');
   const { rowCount } = await db.consultar(
     'UPDATE notafacil_empresas SET senha=$1, atualizado_em=$2 WHERE id=$3',
@@ -736,9 +736,16 @@ export async function definirEmpresaSenha(db, id, senha) {
   return Boolean(rowCount);
 }
 
+// Excluir a empresa leva junto as notas dela (e as fotos, apagadas pelo
+// servidor). Sem isso os dados ficariam órfãos no banco depois da exclusão.
 export async function excluirEmpresa(db, id) {
+  const { rows } = await db.consultar(
+    'SELECT foto_arquivo, thumb_arquivo FROM notafacil_notas WHERE empresa_id = $1',
+    [id]
+  );
+  await db.consultar('DELETE FROM notafacil_notas WHERE empresa_id = $1', [id]);
   const { rowCount } = await db.consultar('DELETE FROM notafacil_empresas WHERE id = $1', [id]);
-  return Boolean(rowCount);
+  return { removida: Boolean(rowCount), arquivos: rows };
 }
 
 export async function fotoPermitida(db, nome, empresaId = null) {
