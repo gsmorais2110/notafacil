@@ -71,7 +71,9 @@ export async function render() {
     </div>`;
 
   try {
-    await carregarConfig(true);
+    // Reaproveita a config ja carregada: /api/config custa uma ida ao servidor
+    // a cada troca de tela sem necessidade. A tela de Ajustes busca de novo.
+    await carregarConfig();
 
     if (token !== renderAtual) return;
 
