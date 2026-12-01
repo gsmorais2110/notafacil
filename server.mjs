@@ -1,0 +1,738 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+
+import {
+  abrirBanco,
+  criarNota,
+  obterNota,
+  atualizarNota,
+  definirConferida,
+  excluirNota,
+  buscarPorChave,
+  listarNotas,
+  todasNotas,
+  estatisticas,
+  lerConfig,
+  gravarConfig,
+  apagarConfig,
+} from './src/db.mjs';
+import { normalizarNota, normalizarBusca } from './src/normalizar.mjs';
+import {
+  PRESETS,
+  configIA,
+  configPublica,
+  extrairNota,
+  testarConexao,
+} from './src/ai.mjs';
+import {
+  conferirSenha,
+  cookieLimpar,
+  cookieSessao,
+  criarLimitador,
+  criarToken,
+  definirSenha,
+  lerCookie,
+  requisicaoSegura,
+  temSenha,
+  tokenValido,
+  COOKIE_SESSAO,
+} from './src/auth.mjs';
+import {
+  garantirBucket,
+  lerImagem,
+  removerImagem,
+  storageConfigurado,
+  enviarImagem,
+} from './src/storage.mjs';
+
+const AQUI = path.dirname(fileURLToPath(import.meta.url));
+
+try {
+  process.loadEnvFile(path.join(AQUI, '.env'));
+} catch {
+  // .env é opcional
+}
+
+const PUBLICO = path.join(AQUI, 'public');
+const PORTA = Number(process.env.PORT || 3210);
+const HOST = process.env.HOST || process.env.IP || '0.0.0.0';
+const VERSAO = '2.0.0';
+
+const db = await abrirBanco();
+const limitadorLogin = criarLimitador();
+
+const ROTULO_DADOS = storageConfigurado() ? 'Supabase (nuvem)' : 'Supabase (sem fotos)';
+
+if (!storageConfigurado()) {
+  console.warn('[aviso] SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY não definidos: as fotos não funcionarão.');
+} else {
+  await garantirBucket();
+}
+
+const MIMES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+class HttpError extends Error {
+  constructor(status, mensagem, extra = {}) {
+    super(mensagem);
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
+function responderJson(res, status, dados) {
+  if (res.headersSent) return;
+  const corpo = JSON.stringify(dados);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(corpo),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(corpo);
+}
+
+function lerCorpo(req, limite = 32 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const partes = [];
+    req.on('data', (parte) => {
+      total += parte.length;
+      if (total > limite) {
+        reject(new HttpError(413, 'Arquivo muito grande. Envie uma imagem menor.'));
+        req.destroy();
+        return;
+      }
+      partes.push(parte);
+    });
+    req.on('end', () => resolve(Buffer.concat(partes)));
+    req.on('error', reject);
+  });
+}
+
+async function lerJson(req, limite) {
+  const corpo = await lerCorpo(req, limite);
+  if (!corpo.length) return {};
+  try {
+    return JSON.parse(corpo.toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'Dados inválidos na requisição.');
+  }
+}
+
+async function servirArquivo(res, arquivo, cache = 'no-cache') {
+  let stat;
+  try {
+    stat = await fsp.stat(arquivo);
+  } catch {
+    throw new HttpError(404, 'Arquivo não encontrado.');
+  }
+  if (!stat.isFile()) throw new HttpError(404, 'Arquivo não encontrado.');
+
+  const ext = path.extname(arquivo).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIMES[ext] || 'application/octet-stream',
+    'Content-Length': stat.size,
+    'Cache-Control': cache,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  fs.createReadStream(arquivo).pipe(res);
+}
+
+function caminhoSeguro(base, nome) {
+  if (!/^[A-Za-z0-9._-]+$/.test(nome) || nome.startsWith('.')) return null;
+  const completo = path.resolve(base, nome);
+  if (!completo.startsWith(path.resolve(base) + path.sep)) return null;
+  return completo;
+}
+
+function caminhoEstatico(base, relativo) {
+  if (!relativo || relativo.includes('\\') || relativo.startsWith('/')) return null;
+  const segmentos = relativo.split('/');
+  if (segmentos.some((parte) => !parte || parte === '.' || parte === '..')) return null;
+  if (!/^[A-Za-z0-9._/-]+$/.test(relativo)) return null;
+  const completo = path.resolve(base, relativo);
+  if (!completo.startsWith(path.resolve(base) + path.sep)) return null;
+  return completo;
+}
+
+const ASSINATURAS = {
+  'image/jpeg': (buf) => buf.length > 2 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff,
+  'image/png': (buf) =>
+    buf.length > 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47,
+  'image/webp': (buf) =>
+    buf.length > 12 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP',
+};
+
+const EXTENSOES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+
+async function salvarImagem(dataUrl, prefixo) {
+  if (typeof dataUrl !== 'string' || !dataUrl) {
+    throw new HttpError(400, 'Imagem inválida.');
+  }
+  const encontrado = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+    dataUrl
+  );
+  if (!encontrado) {
+    throw new HttpError(400, 'Formato de imagem não suportado. Use JPG, PNG ou WebP.');
+  }
+
+  const mime = encontrado[1].toLowerCase();
+  const buffer = Buffer.from(encontrado[2].replace(/\s/g, ''), 'base64');
+  if (!buffer.length) throw new HttpError(400, 'Imagem vazia.');
+  if (buffer.length > 12 * 1024 * 1024) {
+    throw new HttpError(413, 'A imagem é muito grande (máximo de 12 MB).');
+  }
+  if (!ASSINATURAS[mime]?.(buffer)) {
+    throw new HttpError(400, 'O conteúdo da imagem não confere com o formato.');
+  }
+
+  const nome = `${prefixo}-${Date.now()}-${randomUUID().slice(0, 8)}.${EXTENSOES[mime]}`;
+  await enviarImagem(nome, buffer, mime);
+  return nome;
+}
+
+async function apagarImagem(nome) {
+  if (!nome) return;
+  await removerImagem(nome);
+}
+
+async function salvarParDeImagens(foto, thumb) {
+  const fotoArquivo = await salvarImagem(foto, 'nota');
+  try {
+    const thumbArquivo = thumb ? await salvarImagem(thumb, 'thumb') : fotoArquivo;
+    return { foto: fotoArquivo, thumb: thumbArquivo };
+  } catch (erro) {
+    await apagarImagem(fotoArquivo);
+    throw erro;
+  }
+}
+
+function dadosNota(body) {
+  const copia = { ...body };
+  delete copia.foto;
+  delete copia.thumb;
+  return copia;
+}
+
+function filtrosDaUrl(url) {
+  return {
+    busca: url.searchParams.get('busca') || '',
+    mes: url.searchParams.get('mes') || '',
+    categoria: url.searchParams.get('categoria') || '',
+    status: url.searchParams.get('status') || '',
+  };
+}
+
+function csvCampo(valor) {
+  return `"${String(valor ?? '').replace(/"/g, '""')}"`;
+}
+
+function gerarCsv(notas) {
+  const cabecalho = [
+    'Data',
+    'Tipo',
+    'Emitente',
+    'CNPJ/CPF',
+    'Número',
+    'Série',
+    'Chave de acesso',
+    'Valor total',
+    'Tributos',
+    'Forma de pagamento',
+    'Categoria',
+    'Conferida',
+    'Itens',
+    'Observações',
+  ];
+
+  const linhas = [cabecalho.map(csvCampo).join(';')];
+  const dinheiro = (n) => Number(n || 0).toFixed(2).replace('.', ',');
+
+  for (const nota of notas) {
+    const itens = (nota.itens || [])
+      .map(
+        (item) =>
+          `${item.descricao} (${item.quantidade}${item.unidade ? ` ${item.unidade}` : ''}) = ${dinheiro(item.valor_total)}`
+      )
+      .join(' | ');
+
+    linhas.push(
+      [
+        nota.data_emissao,
+        nota.tipo_documento,
+        nota.emitente_nome,
+        nota.emitente_cnpj,
+        nota.numero,
+        nota.serie,
+        nota.chave_acesso,
+        dinheiro(nota.valor_total),
+        dinheiro(nota.tributos_total),
+        nota.forma_pagamento,
+        nota.categoria,
+        nota.conferida ? 'Sim' : 'Não',
+        itens,
+        nota.observacoes,
+      ]
+        .map(csvCampo)
+        .join(';')
+    );
+  }
+
+  return `\uFEFF${linhas.join('\r\n')}`;
+}
+
+const PAGINA_LOGIN = path.join(PUBLICO, 'entrar.html');
+
+function ipDaRequisicao(req) {
+  return req.socket?.remoteAddress || 'desconhecido';
+}
+
+async function tratarAutenticacao(req, res, caminho, metodo) {
+  const seguro = requisicaoSegura(req);
+  const sessaoOk = await tokenValido(db, lerCookie(req, COOKIE_SESSAO));
+  const senhaDefinida = await temSenha(db);
+
+  if (caminho === '/api/saude' && metodo === 'GET') {
+    responderJson(res, 200, { ok: true, versao: VERSAO });
+    return true;
+  }
+
+  if (caminho === '/api/sessao' && metodo === 'GET') {
+    responderJson(res, 200, {
+      autenticado: sessaoOk,
+      tem_senha: senhaDefinida,
+      versao: VERSAO,
+    });
+    return true;
+  }
+
+  if (caminho === '/api/entrar' && metodo === 'POST') {
+    if (!senhaDefinida) {
+      throw new HttpError(409, 'Crie uma senha antes de entrar.', { codigo: 'sem_senha' });
+    }
+    const ip = ipDaRequisicao(req);
+    if (limitadorLogin.bloqueado(ip)) {
+      throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+    }
+    const body = await lerJson(req, 16 * 1024);
+    if (!(await conferirSenha(db, body.senha))) {
+      limitadorLogin.falhou(ip);
+      throw new HttpError(401, 'Senha incorreta.');
+    }
+    limitadorLogin.acertou(ip);
+    const { token, maxAge } = await criarToken(db);
+    res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
+    responderJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (caminho === '/api/sair' && metodo === 'POST') {
+    res.setHeader('Set-Cookie', cookieLimpar(seguro));
+    responderJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (caminho === '/api/senha' && metodo === 'POST') {
+    if (senhaDefinida && !sessaoOk) {
+      throw new HttpError(401, 'Entre novamente para trocar a senha.', {
+        codigo: 'nao_autenticado',
+      });
+    }
+    const body = await lerJson(req, 16 * 1024);
+    if (senhaDefinida && !(await conferirSenha(db, body.senha_atual))) {
+      throw new HttpError(401, 'Senha atual incorreta.');
+    }
+    try {
+      await definirSenha(db, body.senha);
+    } catch (erro) {
+      throw new HttpError(400, erro.message);
+    }
+    const { token, maxAge } = await criarToken(db);
+    res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
+    responderJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if ((caminho === '/entrar' || caminho === '/entrar.html') && metodo === 'GET') {
+    if (sessaoOk) {
+      res.writeHead(302, { Location: '/' });
+      res.end();
+      return true;
+    }
+    await servirArquivo(res, PAGINA_LOGIN);
+    return true;
+  }
+
+  if (caminho === '/favicon.svg' && metodo === 'GET') {
+    await servirArquivo(res, path.join(PUBLICO, 'favicon.svg'));
+    return true;
+  }
+
+  if (sessaoOk) return false;
+
+  const querHtml =
+    metodo === 'GET' &&
+    (caminho === '/' ||
+      caminho === '/index.html' ||
+      String(req.headers.accept || '').includes('text/html'));
+
+  if (querHtml) {
+    res.writeHead(302, { Location: '/entrar' });
+    res.end();
+    return true;
+  }
+
+  throw new HttpError(401, 'Entre para continuar.', { codigo: 'nao_autenticado' });
+}
+
+async function rotear(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let caminho;
+  try {
+    caminho = decodeURIComponent(url.pathname);
+  } catch {
+    throw new HttpError(400, 'Endereço inválido.');
+  }
+  const metodo = req.method || 'GET';
+
+  if (await tratarAutenticacao(req, res, caminho, metodo)) return;
+
+  if (metodo === 'GET' && (caminho === '/' || caminho === '/index.html')) {
+    await servirArquivo(res, path.join(PUBLICO, 'index.html'));
+    return;
+  }
+
+  if (metodo === 'GET' && caminho.startsWith('/fotos/')) {
+    const nome = caminho.slice('/fotos/'.length);
+    if (!/^[A-Za-z0-9._-]+$/.test(nome) || nome.startsWith('.')) {
+      throw new HttpError(404, 'Foto não encontrada.');
+    }
+    const imagem = await lerImagem(nome);
+    if (!imagem) throw new HttpError(404, 'Foto não encontrada.');
+    res.writeHead(200, {
+      'Content-Type': imagem.contentType,
+      'Content-Length': imagem.buffer.length,
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(imagem.buffer);
+    return;
+  }
+
+  if (metodo === 'GET' && !caminho.startsWith('/api/')) {
+    const relativo = caminho.replace(/^\/+/, '');
+    const arquivo = caminhoEstatico(PUBLICO, relativo);
+    if (arquivo) {
+      await servirArquivo(res, arquivo);
+      return;
+    }
+    throw new HttpError(404, 'Arquivo não encontrado.');
+  }
+
+  if (caminho === '/api/estatisticas' && metodo === 'GET') {
+    responderJson(res, 200, await estatisticas(db));
+    return;
+  }
+
+  if (caminho === '/api/notas' && metodo === 'GET') {
+    const filtros = filtrosDaUrl(url);
+    const limite = url.searchParams.get('limite') || 100;
+    const offset = url.searchParams.get('offset') || 0;
+    responderJson(res, 200, await listarNotas(db, filtros, limite, offset));
+    return;
+  }
+
+  if (caminho === '/api/notas' && metodo === 'POST') {
+    const body = await lerJson(req);
+    if (typeof body.foto !== 'string' || !body.foto) {
+      throw new HttpError(400, 'A foto da nota é obrigatória.');
+    }
+
+    const previa = normalizarNota(body);
+    if (previa.chave_acesso) {
+      const duplicada = await buscarPorChave(db, previa.chave_acesso);
+      if (duplicada) {
+        throw new HttpError(409, 'Esta nota já está cadastrada.', { id: duplicada.id });
+      }
+    }
+
+    const arquivos = await salvarParDeImagens(body.foto, body.thumb);
+    try {
+      const nota = await criarNota(db, dadosNota(body), arquivos);
+      responderJson(res, 201, { nota });
+    } catch (erro) {
+      await apagarImagem(arquivos.foto);
+      if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
+      if (erro?.code === '23505' || String(erro?.message || '').includes('UNIQUE')) {
+        throw new HttpError(409, 'Esta nota já está cadastrada.');
+      }
+      throw erro;
+    }
+    return;
+  }
+
+  const notaMatch = caminho.match(/^\/api\/notas\/(\d+)$/);
+  if (notaMatch) {
+    const id = Number(notaMatch[1]);
+    const existente = await obterNota(db, id);
+    if (!existente) throw new HttpError(404, 'Nota não encontrada.');
+
+    if (metodo === 'GET') {
+      responderJson(res, 200, { nota: existente });
+      return;
+    }
+
+    if (metodo === 'PUT') {
+      const body = await lerJson(req);
+      const previa = normalizarNota(body);
+      if (previa.chave_acesso) {
+        const duplicada = await buscarPorChave(db, previa.chave_acesso, id);
+        if (duplicada) {
+          throw new HttpError(409, 'A chave desta nota já pertence a outra nota.', {
+            id: duplicada.id,
+          });
+        }
+      }
+
+      let arquivos = null;
+      if (typeof body.foto === 'string' && body.foto) {
+        arquivos = await salvarParDeImagens(body.foto, body.thumb);
+      }
+
+      try {
+        const nota = await atualizarNota(db, id, dadosNota(body), arquivos);
+        if (arquivos) {
+          if (existente.foto_url && arquivos.foto !== existente.foto_url.split('/').pop()) {
+            await apagarImagem(existente.foto_url.split('/').pop());
+          }
+          if (
+            existente.thumb_url &&
+            arquivos.thumb !== existente.thumb_url.split('/').pop() &&
+            existente.thumb_url !== existente.foto_url
+          ) {
+            await apagarImagem(existente.thumb_url.split('/').pop());
+          }
+        }
+        responderJson(res, 200, { nota });
+      } catch (erro) {
+        if (arquivos) {
+          await apagarImagem(arquivos.foto);
+          if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
+        }
+        throw erro;
+      }
+      return;
+    }
+
+    if (metodo === 'PATCH') {
+      const body = await lerJson(req);
+      if (typeof body.conferida !== 'boolean') {
+        throw new HttpError(400, 'Informe se a nota foi conferida.');
+      }
+      const nota = await definirConferida(db, id, body.conferida);
+      responderJson(res, 200, { nota });
+      return;
+    }
+
+    if (metodo === 'DELETE') {
+      const arquivos = await excluirNota(db, id);
+      if (arquivos) {
+        await apagarImagem(arquivos.foto);
+        if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
+      }
+      responderJson(res, 200, { ok: true });
+      return;
+    }
+  }
+
+  if (caminho === '/api/config' && metodo === 'GET') {
+    responderJson(res, 200, {
+      ai: configPublica(await configIA(db)),
+      presets: PRESETS,
+      data_dir: ROTULO_DADOS,
+      versao: VERSAO,
+    });
+    return;
+  }
+
+  if (caminho === '/api/config' && metodo === 'PUT') {
+    const body = await lerJson(req);
+    const base = String(body.base_url || '').trim();
+    if (base && !/^https?:\/\//i.test(base)) {
+      throw new HttpError(400, 'O endereço da IA deve começar com http:// ou https://.');
+    }
+
+    const pares = {
+      ai_base_url: base,
+      ai_model: String(body.model || '').trim().slice(0, 200),
+      ai_provider: String(body.provider || '').trim().slice(0, 40),
+    };
+
+    if (body.clear_key === true) {
+      await apagarConfig(db, 'ai_api_key');
+    } else if (typeof body.api_key === 'string' && body.api_key.trim()) {
+      pares.ai_api_key = body.api_key.trim().slice(0, 500);
+    }
+
+    await gravarConfig(db, pares);
+    responderJson(res, 200, {
+      ai: configPublica(await configIA(db)),
+      data_dir: ROTULO_DADOS,
+      versao: VERSAO,
+    });
+    return;
+  }
+
+  if (caminho === '/api/ia/testar' && metodo === 'POST') {
+    const resultado = await testarConexao(await configIA(db));
+    responderJson(res, 200, resultado);
+    return;
+  }
+
+  if (caminho === '/api/ia/extrair' && metodo === 'POST') {
+    const body = await lerJson(req);
+    try {
+      const resultado = await extrairNota(await configIA(db), body.imagem);
+      responderJson(res, 200, { ok: true, ...resultado });
+    } catch (erro) {
+      if (erro instanceof HttpError) throw erro;
+      const status = Number(erro?.status) || 502;
+      responderJson(res, status >= 400 && status < 600 ? status : 502, {
+        ok: false,
+        erro: erro?.message || 'Nao foi possivel analisar a nota.',
+        codigo: erro?.codigo || 'ia',
+      });
+    }
+    return;
+  }
+
+  if (caminho === '/api/exportar.csv' && metodo === 'GET') {
+    const notas = await todasNotas(db, filtrosDaUrl(url));
+    const csv = gerarCsv(notas);
+    const nome = `notas-${new Date().toISOString().slice(0, 10)}.csv`;
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${nome}"`,
+      'Content-Length': Buffer.byteLength(csv),
+      'Cache-Control': 'no-store',
+    });
+    res.end(csv);
+    return;
+  }
+
+  throw new HttpError(404, 'Rota não encontrada.');
+}
+
+const servidor = http.createServer(async (req, res) => {
+  try {
+    await rotear(req, res);
+  } catch (erro) {
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    if (erro instanceof HttpError) {
+      responderJson(res, erro.status, { erro: erro.message, ...erro.extra });
+      return;
+    }
+    console.error('[erro]', erro?.message || erro);
+    responderJson(res, 500, { erro: 'Erro interno no servidor.' });
+  }
+});
+
+function enderecosRede() {
+  const lista = [];
+  for (const [nome, interfaces] of Object.entries(os.networkInterfaces())) {
+    for (const item of interfaces || []) {
+      if (item.family !== 'IPv4' || item.internal) continue;
+      // Só endereços de rede local de verdade (Wi-Fi/Ethernet), sem VPN ou link-local.
+      if (!/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(item.address)) continue;
+      lista.push({ ip: item.address, interface: nome });
+    }
+  }
+  const peso = (nome) => (/wi-?fi|wlan|ethernet/i.test(nome) ? 0 : 1);
+  return lista.sort((a, b) => peso(a.interface) - peso(b.interface));
+}
+
+servidor.on('error', (erro) => {
+  if (erro?.code === 'EADDRINUSE') {
+    console.error(`\nA porta ${PORTA} já está em uso. Feche o outro programa ou use outra porta:`);
+    console.error(`  set PORT=3211 && node server.mjs\n`);
+  } else {
+    console.error(erro);
+  }
+  process.exit(1);
+});
+
+servidor.listen(PORTA, HOST, async () => {
+  const local = `http://localhost:${PORTA}`;
+  console.log('\nNotaFacil iniciado.');
+  console.log(`  Neste computador: ${local}`);
+  if (HOST === '0.0.0.0') {
+    const redes = enderecosRede();
+    for (const rede of redes) {
+      console.log(`  No celular (mesmo Wi-Fi): http://${rede.ip}:${PORTA}`);
+    }
+    if (redes.length) {
+      console.log('  Dica: o endereço pode mudar quando o Wi-Fi reconectar. Confira sempre aqui.');
+      console.log('  No celular, digite o endereço completo começando com http://');
+    } else {
+      console.log('  Nenhum endereço de rede local encontrado. Confira se o Wi-Fi está conectado.');
+    }
+  }
+  console.log(`  Dados: ${ROTULO_DADOS}`);
+  console.log(
+    (await temSenha(db))
+      ? '  Senha de acesso: ativa'
+      : `  Primeiro acesso: defina a senha em ${local}/entrar`
+  );
+  console.log('');
+
+  if (process.argv.includes('--open')) {
+    const comando =
+      process.platform === 'win32'
+        ? ['cmd', ['/c', 'start', '', local]]
+        : process.platform === 'darwin'
+          ? ['open', [local]]
+          : ['xdg-open', [local]];
+    try {
+      spawn(comando[0], comando[1], { detached: true, stdio: 'ignore' }).unref();
+    } catch {
+      // se nao conseguir abrir, o endereco ja foi mostrado no terminal
+    }
+  }
+});
+
+function encerrar() {
+  db.fechar().catch(() => {});
+  process.exit(0);
+}
+
+process.on('SIGINT', encerrar);
+process.on('SIGTERM', encerrar);

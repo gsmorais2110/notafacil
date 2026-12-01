@@ -1,0 +1,131 @@
+import { esc, icon, sair, toast } from './comum.js';
+import { carregarConfig } from './estado.js';
+import { renderInicio } from './views/inicio.js';
+import { renderNotas } from './views/notas.js';
+import { renderEditor } from './views/editor.js';
+import { renderDetalhe } from './views/detalhe.js';
+import { renderConfig } from './views/config.js';
+
+const TITULOS = {
+  inicio: 'Início',
+  notas: 'Notas',
+  nova: 'Nova nota',
+  editar: 'Editar nota',
+  nota: 'Nota',
+  config: 'Ajustes',
+};
+
+function lerRota() {
+  const bruto = location.hash.replace(/^#\/?/, '');
+  const [view = 'inicio', id = ''] = bruto.split('/');
+  const conhecidas = ['inicio', 'notas', 'nova', 'editar', 'nota', 'config'];
+  return {
+    view: conhecidas.includes(view) ? view : 'inicio',
+    id,
+  };
+}
+
+function atualizarNav(view) {
+  const grupoNotas = view === 'notas' || view === 'nota' || view === 'editar';
+  document.querySelectorAll('[data-nav]').forEach((el) => {
+    const alvo = el.dataset.nav;
+    const ativo =
+      alvo === view ||
+      (alvo === 'notas' && grupoNotas) ||
+      (alvo === 'inicio' && view === 'inicio');
+    el.classList.toggle('active', ativo);
+    if (ativo) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+}
+
+function paginaErro(erro) {
+  return `
+    <div class="pagina">
+      <div class="vazio">
+        <span class="vazio-icone">${icon('alerta', 26)}</span>
+        <strong>Não foi possível carregar</strong>
+        <p>${esc(erro?.message || 'Tente novamente em instantes.')}</p>
+        <button class="btn btn-primario" type="button" data-tentar-novamente>${icon('raio', 18)} Tentar novamente</button>
+      </div>
+    </div>`;
+}
+
+let renderAtual = 0;
+
+export async function render() {
+  const { view, id } = lerRota();
+  const main = document.getElementById('view');
+  if (!main) return;
+
+  atualizarNav(view);
+  document.title = `${TITULOS[view] || 'Notas'} — NotaFácil`;
+
+  const token = ++renderAtual;
+  main.innerHTML = `
+    <div class="carregando-centro">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>Carregando…</p>
+    </div>`;
+
+  try {
+    await carregarConfig(true);
+
+    if (token !== renderAtual) return;
+
+    if (view === 'notas') await renderNotas(main);
+    else if (view === 'nova') await renderEditor(main, null);
+    else if (view === 'editar') await renderEditor(main, id);
+    else if (view === 'nota') await renderDetalhe(main, id);
+    else if (view === 'config') await renderConfig(main);
+    else await renderInicio(main);
+
+    main.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  } catch (erro) {
+    if (token !== renderAtual) return;
+    main.innerHTML = paginaErro(erro);
+    main.querySelector('[data-tentar-novamente]')?.addEventListener('click', render);
+  }
+}
+
+window.addEventListener('hashchange', render);
+
+document.addEventListener('click', (evento) => {
+  const botao = evento.target instanceof Element ? evento.target.closest('[data-sair]') : null;
+  if (botao) sair();
+});
+
+document.addEventListener('keydown', (e) => {
+  const alvo = e.target;
+  const digitando =
+    alvo instanceof HTMLElement &&
+    (alvo.tagName === 'INPUT' ||
+      alvo.tagName === 'TEXTAREA' ||
+      alvo.tagName === 'SELECT' ||
+      alvo.isContentEditable);
+
+  if (digitando) return;
+
+  if (e.key === '/') {
+    e.preventDefault();
+    const campo = document.querySelector('[data-busca]');
+    if (campo) campo.focus();
+    else location.hash = '#/notas';
+  }
+
+  if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    location.hash = '#/nova';
+  }
+});
+
+window.addEventListener('offline', () => {
+  toast('Sem conexão com o servidor local. Verifique se ele continua rodando.', 'erro');
+});
+window.addEventListener('online', () => {
+  toast('Conexão restabelecida.', 'ok');
+});
+
+if (!location.hash) location.hash = '#/inicio';
+render();

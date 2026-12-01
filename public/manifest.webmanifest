@@ -1,0 +1,19 @@
+{
+  "name": "NotaFácil — notas do comércio",
+  "short_name": "NotaFácil",
+  "description": "Guarde fotos de notas e deixe a IA organizar valores, produtos, datas e tributos.",
+  "lang": "pt-BR",
+  "start_url": "/#/inicio",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f2ec",
+  "theme_color": "#155e43",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#155e43" />
+    <meta name="robots" content="noindex" />
+    <title>Entrar — NotaFácil</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --fundo: #f4f2ec;
+        --superficie: #fffdf8;
+        --tinta: #1e1c17;
+        --fraco: #777065;
+        --linha: #e3ded2;
+        --linha-forte: #d4cec0;
+        --acento: #155e43;
+        --acento-forte: #0f4a34;
+        --vermelho: #b42318;
+        --vermelho-claro: #fde8e6;
+        --fonte: "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
+        background:
+          radial-gradient(900px 420px at 85% -10%, rgba(21, 94, 67, 0.1), transparent 65%),
+          var(--fundo);
+        color: var(--tinta);
+        font-family: var(--fonte);
+        font-size: 15px;
+        line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
+      }
+      .caixa { width: 100%; max-width: 400px; }
+      .marca {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 22px;
+        text-decoration: none;
+        color: inherit;
+      }
+      .marca-icone {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        border-radius: 13px;
+        background: var(--acento);
+        color: #fff;
+        box-shadow: 0 8px 18px -10px rgba(21, 94, 67, 0.8);
+      }
+      .marca strong { display: block; font-size: 1.28rem; letter-spacing: -0.02em; }
+      .marca small { color: var(--fraco); font-size: 0.78rem; }
+      .cartao {
+        background: var(--superficie);
+        border: 1px solid var(--linha);
+        border-radius: 18px;
+        padding: 26px 24px 22px;
+        box-shadow: 0 1px 2px rgba(30, 28, 23, 0.05), 0 24px 60px -32px rgba(30, 28, 23, 0.4);
+      }
+      h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.03em; }
+      .subtitulo { margin: 0 0 20px; color: var(--fraco); font-size: 0.92rem; }
+      label { display: block; font-weight: 600; font-size: 0.83rem; margin-bottom: 6px; }
+      .campo { margin-bottom: 15px; }
+      .campo-senha { position: relative; }
+      input {
+        width: 100%;
+        height: 46px;
+        padding: 0 84px 0 13px;
+        border: 1px solid var(--linha-forte);
+        border-radius: 11px;
+        background: #fff;
+        color: var(--tinta);
+        font: inherit;
+        font-size: 16px;
+      }
+      input:focus {
+        outline: 2px solid rgba(21, 94, 67, 0.25);
+        outline-offset: 1px;
+        border-color: var(--acento);
+      }
+      .ver {
+        position: absolute;
+        right: 6px;
+        top: 50%;
+        transform: translateY(-50%);
+        border: 0;
+        background: transparent;
+        color: var(--acento);
+        font: inherit;
+        font-size: 0.82rem;
+        font-weight: 600;
+        padding: 8px 9px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      .ver:hover { background: #eef5f1; }
+      .dica { margin: 7px 0 0; color: var(--fraco); font-size: 0.78rem; }
+      .erro {
+        display: none;
+        margin: 0 0 15px;
+        padding: 10px 12px;
+        border: 1px solid #f3c9c5;
+        border-radius: 10px;
+        background: var(--vermelho-claro);
+        color: var(--vermelho);
+        font-size: 0.86rem;
+      }
+      .erro.visivel { display: block; }
+      .btn {
+        width: 100%;
+        height: 48px;
+        border: 0;
+        border-radius: 11px;
+        background: var(--acento);
+        color: #fff;
+        font: inherit;
+        font-size: 1rem;
+        font-weight: 650;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        transition: background 0.15s ease;
+      }
+      .btn:hover { background: var(--acento-forte); }
+      .btn:disabled { opacity: 0.65; cursor: progress; }
+      .rodape {
+        margin-top: 18px;
+        text-align: center;
+        color: var(--fraco);
+        font-size: 0.78rem;
+      }
+      .rodape strong { color: var(--tinta); font-weight: 600; }
+      .spinner {
+        width: 18px;
+        height: 18px;
+        border: 2px solid rgba(255, 255, 255, 0.4);
+        border-top-color: #fff;
+        border-radius: 50%;
+        animation: girar 0.7s linear infinite;
+      }
+      @keyframes girar { to { transform: rotate(360deg); } }
+      [hidden] { display: none !important; }
+      @media (max-width: 420px) {
+        .cartao { padding: 22px 18px 18px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="caixa">
+      <a class="marca" href="/" aria-label="NotaFácil">
+        <span class="marca-icone">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 2.8v18.4l1.8-.9 1.8.9 1.8-.9 1.8.9 1.8-.9 1.8.9 1.8-.9 1.8.9V2.8l-1.8.9-1.8-.9-1.8.9-1.8-.9-1.8.9-1.8-.9-1.8.9Z" />
+            <path d="M8.5 8h7" /><path d="M8.5 11.6h7" /><path d="M8.5 15.2h4.5" />
+          </svg>
+        </span>
+        <span>
+          <strong>NotaFácil</strong>
+          <small>notas do comércio</small>
+        </span>
+      </a>
+
+      <main class="cartao">
+        <h1 id="titulo">Entrar</h1>
+        <p class="subtitulo" id="subtitulo">Digite a senha para abrir suas notas.</p>
+
+        <p class="erro" id="erro" role="alert"></p>
+
+        <form id="form" novalidate>
+          <div class="campo">
+            <label for="senha">Senha</label>
+            <div class="campo-senha">
+              <input id="senha" name="senha" type="password" autocomplete="current-password" required autofocus />
+              <button class="ver" type="button" id="ver" aria-label="Mostrar senha">Mostrar</button>
+            </div>
+            <p class="dica" id="dica-senha" hidden>Use pelo menos 6 caracteres. Guarde bem: ela protege suas notas.</p>
+          </div>
+
+          <div class="campo" id="campo-confirmar" hidden>
+            <label for="confirmar">Repita a senha</label>
+            <input id="confirmar" name="confirmar" type="password" autocomplete="new-password" />
+          </div>
+
+          <button class="btn" type="submit" id="enviar">
+            <span id="rotulo-enviar">Entrar</span>
+          </button>
+        </form>
+      </main>
+
+      <p class="rodape"><strong>Dados no Supabase.</strong><br />Nenhuma nota sai daqui sem você pedir.</p>
+    </div>
+
+    <script>
+      (function () {
+        const form = document.getElementById('form');
+        const senha = document.getElementById('senha');
+        const confirmar = document.getElementById('confirmar');
+        const campoConfirmar = document.getElementById('campo-confirmar');
+        const dicaSenha = document.getElementById('dica-senha');
+        const titulo = document.getElementById('titulo');
+        const subtitulo = document.getElementById('subtitulo');
+        const rotulo = document.getElementById('rotulo-enviar');
+        const enviar = document.getElementById('enviar');
+        const erro = document.getElementById('erro');
+        const ver = document.getElementById('ver');
+        const voltar = (() => {
+          const valor = new URLSearchParams(location.search).get('voltar') || '/';
+          return valor.startsWith('/') && !valor.startsWith('//') ? valor : '/';
+        })();
+
+        let primeiroAcesso = false;
+
+        function mostrarErro(mensagem) {
+          erro.textContent = mensagem;
+          erro.classList.toggle('visivel', Boolean(mensagem));
+        }
+
+        async function carregarEstado() {
+          try {
+            const resposta = await fetch('/api/sessao', { headers: { Accept: 'application/json' } });
+            const dados = await resposta.json();
+            if (dados.autenticado) {
+              location.replace(voltar);
+              return;
+            }
+            primeiroAcesso = !dados.tem_senha;
+            if (primeiroAcesso) {
+              titulo.textContent = 'Crie sua senha';
+              subtitulo.textContent = 'É o primeiro acesso. Defina uma senha para proteger as notas.';
+              rotulo.textContent = 'Criar senha e entrar';
+              senha.autocomplete = 'new-password';
+              campoConfirmar.hidden = false;
+              dicaSenha.hidden = false;
+            }
+          } catch {
+            mostrarErro('Não foi possível falar com o sistema. Verifique se ele está rodando.');
+          }
+        }
+
+        ver.addEventListener('click', function () {
+          const visivel = senha.type === 'text';
+          senha.type = visivel ? 'password' : 'text';
+          if (!campoConfirmar.hidden) confirmar.type = senha.type;
+          ver.textContent = visivel ? 'Mostrar' : 'Ocultar';
+          ver.setAttribute('aria-label', visivel ? 'Mostrar senha' : 'Ocultar senha');
+        });
+
+        form.addEventListener('submit', async function (evento) {
+          evento.preventDefault();
+          mostrarErro('');
+
+          if (senha.value.length < (primeiroAcesso ? 6 : 1)) {
+            mostrarErro(primeiroAcesso ? 'A senha precisa ter pelo menos 6 caracteres.' : 'Digite a senha.');
+            senha.focus();
+            return;
+          }
+          if (primeiroAcesso && senha.value !== confirmar.value) {
+            mostrarErro('As duas senhas não são iguais.');
+            confirmar.focus();
+            return;
+          }
+
+          enviar.disabled = true;
+          enviar.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Verificando…</span>';
+
+          try {
+            const resposta = await fetch(primeiroAcesso ? '/api/senha' : '/api/entrar', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ senha: senha.value }),
+            });
+            const dados = await resposta.json().catch(() => ({}));
+
+            if (!resposta.ok) {
+              mostrarErro(dados.erro || 'Não foi possível entrar.');
+              enviar.disabled = false;
+              enviar.innerHTML = '<span id="rotulo-enviar">' + (primeiroAcesso ? 'Criar senha e entrar' : 'Entrar') + '</span>';
+              senha.select();
+              return;
+            }
+
+            location.replace(voltar);
+          } catch {
+            mostrarErro('Não foi possível falar com o sistema. Verifique se ele está rodando.');
+            enviar.disabled = false;
+            enviar.innerHTML = '<span id="rotulo-enviar">' + (primeiroAcesso ? 'Criar senha e entrar' : 'Entrar') + '</span>';
+          }
+        });
+
+        carregarEstado();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "notafacil",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Notas do comércio com leitura por IA, no Supabase.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "migrar": "node src/migrar-sqlite.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}
