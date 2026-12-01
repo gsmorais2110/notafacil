@@ -5,7 +5,7 @@ import { renderNotas } from './views/notas.js';
 import { renderEditor } from './views/editor.js';
 import { renderDetalhe } from './views/detalhe.js';
 import { renderConfig } from './views/config.js';
-import { renderRelatórios } from './views/relatorios.js';
+import { renderRelatorios } from './views/relatorios.js';
 
 const TITULOS = {
   inicio: 'Início',
@@ -79,7 +79,7 @@ export async function render() {
     else if (view === 'nova') await renderEditor(main, null);
     else if (view === 'editar') await renderEditor(main, id);
     else if (view === 'nota') await renderDetalhe(main, id);
-    else if (view === 'relatorios') await renderRelatórios(main);
+    else if (view === 'relatorios') await renderRelatorios(main);
     else if (view === 'config') await renderConfig(main);
     else await renderInicio(main);
 
