@@ -422,29 +422,25 @@ export async function listarNotas(db, filtros = {}, limite = 100, offset = 0, em
   const limiteSeguro = Math.min(Math.max(Number(limite) || 100, 1), 1000);
   const offsetSeguro = Math.max(Number(offset) || 0, 0);
 
-  const resumo = await db.consultar(
-    `SELECT COUNT(*) AS qtd,
-            COALESCE(SUM(valor_total), 0) AS soma,
-            COALESCE(SUM(tributos_total), 0) AS tributos
-     FROM notafacil_notas ${where.sql}`,
-    where.params
-  );
-
   const paramsPagina = [...where.params, limiteSeguro, offsetSeguro];
   const base = where.params.length;
+  // Uma consulta viaja com o resumo (window function) para evitar ida extra ao banco.
   const linhas = await db.consultar(
-    `SELECT * FROM notafacil_notas ${where.sql}
+    `SELECT *, COUNT(*) OVER() AS total_geral,
+            COALESCE(SUM(valor_total) OVER(), 0) AS soma_geral,
+            COALESCE(SUM(tributos_total) OVER(), 0) AS tributos_geral
+     FROM notafacil_notas ${where.sql}
      ORDER BY data_emissao DESC, id DESC
      LIMIT $${base + 1} OFFSET $${base + 2}`,
     paramsPagina
   );
 
-  const r = resumo.rows[0] || {};
+  const r = linhas.rows[0] || {};
   return {
     notas: await montarNotas(linhas.rows, false),
-    total: numero(r.qtd),
-    soma: numero(r.soma),
-    tributos: numero(r.tributos),
+    total: numero(r.total_geral),
+    soma: numero(r.soma_geral),
+    tributos: numero(r.tributos_geral),
   };
 }
 
@@ -505,7 +501,9 @@ export async function estatisticas(db, referencia = new Date(), empresaId = null
                  WHERE data_emissao LIKE $1
                  GROUP BY 1
                  ORDER BY 3 DESC
-                 LIMIT 6) c) AS categorias`,
+                 LIMIT 6) c) AS categorias,
+       (SELECT COALESCE(json_agg(to_jsonb(x)), '[]'::json)
+          FROM (SELECT * FROM base ORDER BY criado_em DESC, id DESC LIMIT 5) x) AS recentes`,
     params
   );
 
@@ -525,12 +523,7 @@ export async function estatisticas(db, referencia = new Date(), empresaId = null
     }
   }
 
-  const recentes = await db.consultar(
-    `SELECT * FROM notafacil_notas${temEscopo ? ' WHERE empresa_id = $1' : ''}
-     ORDER BY criado_em DESC, id DESC
-     LIMIT 5`,
-    temEscopo ? [empresaId] : []
-  );
+  const recentes = Array.isArray(r.recentes) ? r.recentes : [];
 
   return {
     mesAtual,
@@ -551,7 +544,7 @@ export async function estatisticas(db, referencia = new Date(), empresaId = null
       qtd: numero(linha.qtd),
       total: numero(linha.total),
     })),
-    recentes: await montarNotas(recentes.rows, false),
+    recentes: await montarNotas(recentes, false),
   };
 }
 
@@ -606,12 +599,20 @@ export async function relatorio(db, filtros = {}, empresaId = null) {
   };
 }
 
+let cacheConfig = { valor: null, expiraEm: 0 };
+const TTL_CONFIG = 30000;
+
 export async function lerConfig(db) {
+  const agora = Date.now();
+  if (cacheConfig.valor && cacheConfig.expiraEm > agora) return cacheConfig.valor;
   const { rows } = await db.consultar('SELECT chave, valor FROM notafacil_config');
-  return Object.fromEntries(rows.map((linha) => [linha.chave, linha.valor]));
+  const mapa = Object.fromEntries(rows.map((linha) => [linha.chave, linha.valor]));
+  cacheConfig = { valor: mapa, expiraEm: agora + TTL_CONFIG };
+  return mapa;
 }
 
 export async function gravarConfig(db, pares) {
+  cacheConfig = { valor: null, expiraEm: 0 };
   for (const [chave, valor] of Object.entries(pares)) {
     await db.consultar(
       `INSERT INTO notafacil_config (chave, valor) VALUES ($1, $2)
@@ -622,6 +623,7 @@ export async function gravarConfig(db, pares) {
 }
 
 export async function apagarConfig(db, chave) {
+  cacheConfig = { valor: null, expiraEm: 0 };
   await db.consultar('DELETE FROM notafacil_config WHERE chave = $1', [chave]);
 }
 
