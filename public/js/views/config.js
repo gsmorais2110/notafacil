@@ -1,13 +1,13 @@
-﻿import { aiConfigurada, api, confirmar, esc, icon, toast } from '../comum.js';
+import { aiConfigurada, api, confirmar, esc, icon, toast } from '../comum.js';
 import { carregarConfig, estado } from '../estado.js';
 
 const PRESETS_UI = {
   google: { nome: 'Google Gemini', resumo: 'Tem plano gratuito', link: 'https://aistudio.google.com/apikey', rotuloLink: 'Criar chave no Google AI Studio' },
   openai: { nome: 'OpenAI', resumo: 'Pago por uso', link: 'https://platform.openai.com/api-keys', rotuloLink: 'Criar chave na OpenAI' },
-  openrouter: { nome: 'OpenRouter', resumo: 'VÃ¡rios modelos', link: 'https://openrouter.ai/keys', rotuloLink: 'Criar chave no OpenRouter' },
-  nvidia: { nome: 'NVIDIA NIM', resumo: 'CrÃ©ditos grÃ¡tis', link: 'https://build.nvidia.com/', rotuloLink: 'Criar chave na NVIDIA' },
-  ollama: { nome: 'Ollama local', resumo: 'GrÃ¡tis e privado', link: 'https://ollama.com', rotuloLink: 'Baixar o Ollama' },
-  custom: { nome: 'Outro provedor', resumo: 'API compatÃ­vel', link: '', rotuloLink: '' },
+  openrouter: { nome: 'OpenRouter', resumo: 'Vários modelos', link: 'https://openrouter.ai/keys', rotuloLink: 'Criar chave no OpenRouter' },
+  nvidia: { nome: 'NVIDIA NIM', resumo: 'Créditos grátis', link: 'https://build.nvidia.com/', rotuloLink: 'Criar chave na NVIDIA' },
+  ollama: { nome: 'Ollama local', resumo: 'Grátis e privado', link: 'https://ollama.com', rotuloLink: 'Baixar o Ollama' },
+  custom: { nome: 'Outro provedor', resumo: 'API compatível', link: '', rotuloLink: '' },
 };
 
 function inferirProvedor(ai) {
@@ -37,10 +37,10 @@ function htmlPresets(ativo, presets) {
 function dicaProvedor(chave) {
   const ui = PRESETS_UI[chave] || PRESETS_UI.custom;
   if (chave === 'ollama') {
-    return `GrÃ¡tis e privado, rodando no seu computador. Instale o <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> e baixe um modelo com visÃ£o, por exemplo: <span class="mono">ollama pull qwen2.5vl:3b</span>. NÃ£o precisa de chave de API.`;
+    return `Grátis e privado, rodando no seu computador. Instale o <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> e baixe um modelo com visão, por exemplo: <span class="mono">ollama pull qwen2.5vl:3b</span>. Não precisa de chave de API.`;
   }
   if (chave === 'custom') {
-    return 'Use qualquer serviÃ§o compatÃ­vel com a API de chat da OpenAI. Informe a URL base (terminando em <span class="mono">/v1</span>) e o nome do modelo com suporte a imagens.';
+    return 'Use qualquer serviço compatível com a API de chat da OpenAI. Informe a URL base (terminando em <span class="mono">/v1</span>) e o nome do modelo com suporte a imagens.';
   }
   return `${esc(ui.resumo)}. ${ui.link ? `<a href="${ui.link}" target="_blank" rel="noopener">${esc(ui.rotuloLink)}</a>.` : ''} O modelo precisa aceitar imagens.`;
 }
@@ -62,7 +62,7 @@ export async function renderConfig(main) {
           <p class="subtitulo">Conecte a leitura por IA e cuide dos seus dados.</p>
         </div>
         <div class="acoes">
-          <span class="chip">${aiConfigurada(ai) ? icon('check', 14) + ' IA pronta' : icon('alerta', 14) + ' IA nÃ£o configurada'}</span>
+          <span class="chip">${aiConfigurada(ai) ? icon('check', 14) + ' IA pronta' : icon('alerta', 14) + ' IA não configurada'}</span>
         </div>
       </div>
 
@@ -71,8 +71,8 @@ export async function renderConfig(main) {
           <div class="config-cabecalho">
             <span class="icone-caixa">${icon('brilho', 20)}</span>
             <div>
-              <h2>Leitura automÃ¡tica com IA</h2>
-              <p>Escolha o provedor que vai ler as fotos das notas. VocÃª pode trocar quando quiser.</p>
+              <h2>Leitura automática com IA</h2>
+              <p>Escolha o provedor que vai ler as fotos das notas. Você pode trocar quando quiser.</p>
             </div>
           </div>
 
@@ -87,18 +87,18 @@ export async function renderConfig(main) {
 
           <div class="form-grade">
             <div class="campo campo-largo">
-              <label for="ai_base">EndereÃ§o da API</label>
+              <label for="ai_base">Endereço da API</label>
               <input id="ai_base" type="url" data-base value="${esc(baseExibida)}" placeholder="https://api.exemplo.com/v1" autocomplete="off" spellcheck="false" />
-              <span class="campo-dica">Use o endereÃ§o base do provedor. Costuma terminar em <span class="mono">/v1</span> ou <span class="mono">/openai</span>.</span>
+              <span class="campo-dica">Use o endereço base do provedor. Costuma terminar em <span class="mono">/v1</span> ou <span class="mono">/openai</span>.</span>
             </div>
             <div class="campo">
-              <label for="ai_model">Modelo com visÃ£o</label>
+              <label for="ai_model">Modelo com visão</label>
               <input id="ai_model" type="text" data-model value="${esc(modeloExibido)}" placeholder="gemini-2.5-flash" autocomplete="off" spellcheck="false" />
             </div>
             <div class="campo">
               <label for="ai_key">Chave de API</label>
               <div class="campo-senha">
-                <input id="ai_key" type="password" data-key value="" placeholder="${ai.has_key ? 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢ (chave salva)' : 'Cole sua chave aqui'}" autocomplete="off" spellcheck="false" />
+                <input id="ai_key" type="password" data-key value="" placeholder="${ai.has_key ? '⬢⬢⬢⬢⬢⬢⬢⬢⬢⬢ (chave salva)' : 'Cole sua chave aqui'}" autocomplete="off" spellcheck="false" />
                 <button class="btn-icone" type="button" data-mostrar-chave aria-label="Mostrar chave">${icon('olho', 17)}</button>
               </div>
               <span class="campo-dica">${ai.has_key ? 'Deixe em branco para manter a chave atual.' : 'Guardada no seu projeto Supabase.'}</span>
@@ -107,7 +107,7 @@ export async function renderConfig(main) {
 
           <div class="config-acoes">
             <button class="btn btn-primario" type="button" data-salvar-config>${icon('check', 18)} Salvar</button>
-            <button class="btn btn-secundario" type="button" data-testar>${icon('raio', 18)} Testar conexÃ£o</button>
+            <button class="btn btn-secundario" type="button" data-testar>${icon('raio', 18)} Testar conexão</button>
             ${ai.has_key ? `<button class="btn btn-fantasma btn-pequeno" type="button" data-remover-chave>Remover chave</button>` : ''}
             <span class="status-teste" data-status-teste></span>
           </div>
@@ -115,7 +115,7 @@ export async function renderConfig(main) {
           <div class="divisor"></div>
           <p class="campo-dica" style="display:flex;gap:8px;align-items:flex-start">
             ${icon('info', 17)}
-            <span>A foto Ã© enviada ao provedor escolhido somente quando vocÃª toca em <strong>Analisar com IA</strong>. A chave fica salva no banco local <span class="mono">data/notafacil.db</span> e nunca Ã© exibida novamente.</span>
+            <span>A foto é enviada ao provedor escolhido somente quando você toca em <strong>Analisar com IA</strong>. A chave fica salva no banco local <span class="mono">data/notafacil.db</span> e nunca é exibida novamente.</span>
           </p>
         </section>
 
@@ -124,7 +124,7 @@ export async function renderConfig(main) {
             <span class="icone-caixa">${icon('pasta', 20)}</span>
             <div>
               <h2>Seus dados</h2>
-              <p>Fotos e informaÃ§Ãµes ficam no seu projeto Supabase. Exporte o CSV quando quiser uma cÃ³pia.</p>
+              <p>Fotos e informações ficam no seu projeto Supabase. Exporte o CSV quando quiser uma cópia.</p>
             </div>
           </div>
           <div class="dados-caminho">${icon('pasta', 17)} <span>${esc(config.data_dir || '')}</span></div>
@@ -132,7 +132,7 @@ export async function renderConfig(main) {
             <a class="btn btn-secundario" href="/api/exportar.csv" download>${icon('baixar', 18)} Exportar notas em CSV</a>
             <a class="btn btn-fantasma" href="#/notas">${icon('lista', 18)} Ver notas</a>
           </div>
-          <p class="campo-dica">O banco e as fotos ficam no Supabase, protegidos pela sua senha. FaÃ§a backup pelo painel do Supabase ou exportando o CSV.</p>
+          <p class="campo-dica">O banco e as fotos ficam no Supabase, protegidos pela sua senha. Faça backup pelo painel do Supabase ou exportando o CSV.</p>
         </section>
 
 ${estado.admin ? `<section class="card config-secao">
@@ -140,7 +140,7 @@ ${estado.admin ? `<section class="card config-secao">
             <span class="icone-caixa">${icon('cadeado', 20)}</span>
             <div>
               <h2>Senha de acesso</h2>
-              <p>Suas notas e fotos sÃ³ abrem com a senha. Troque quando quiser ou encerre a sessÃ£o neste aparelho.</p>
+              <p>Suas notas e fotos só abrem com a senha. Troque quando quiser ou encerre a sessão neste aparelho.</p>
             </div>
           </div>
 
@@ -160,23 +160,23 @@ ${estado.admin ? `<section class="card config-secao">
             <button class="btn btn-primario" type="button" data-trocar-senha>${icon('check', 18)} Salvar nova senha</button>
             <button class="btn btn-fantasma" type="button" data-sair>${icon('cadeado', 18)} Sair do sistema</button>
           </div>
-          <p class="campo-dica">A sessÃ£o dura 30 dias neste aparelho. Ao trocar a senha, os outros aparelhos precisam entrar de novo.</p>
+          <p class="campo-dica">A sessão dura 30 dias neste aparelho. Ao trocar a senha, os outros aparelhos precisam entrar de novo.</p>
         </section>` : ''}
 
         <section class="card config-secao">
           <div class="config-cabecalho">
             <span class="icone-caixa">${icon('recibo', 20)}</span>
             <div>
-              <h2>Sobre o NotaFÃ¡cil</h2>
-              <p>VersÃ£o ${esc(config.versao || '1.0.0')} Â· sistema local, sem cadastro e sem mensalidade.</p>
+              <h2>Sobre o NotaFácil</h2>
+              <p>Versão ${esc(config.versao || '1.0.0')} · sistema local, sem cadastro e sem mensalidade.</p>
             </div>
           </div>
-          <p class="campo-dica">As notas sÃ£o salvas com a foto original e os dados extraÃ­dos. A IA pode errar: sempre confira os valores antes de usar as informaÃ§Ãµes para impostos ou contabilidade.</p>
+          <p class="campo-dica">As notas são salvas com a foto original e os dados extraídos. A IA pode errar: sempre confira os valores antes de usar as informações para impostos ou contabilidade.</p>
         </section>
       </div>
     </div>`;
 
-  // AdministraÃ§Ã£o de empresas (sÃ³ admin)
+  // Administração de empresas (só admin)
   if (estado.admin) {
     await renderEmpresasAdmin(main);
   }
@@ -212,11 +212,11 @@ ${estado.admin ? `<section class="card config-secao">
   async function salvar(silencioso = false) {
     const base = inputBase.value.trim();
     if (base && !/^https?:\/\//i.test(base)) {
-      throw new Error('O endereÃ§o da API deve comeÃ§ar com http:// ou https://.');
+      throw new Error('O endereço da API deve começar com http:// ou https://.');
     }
     const model = inputModel.value.trim();
     if (!base || !model) {
-      throw new Error('Informe o endereÃ§o da API e o modelo.');
+      throw new Error('Informe o endereço da API e o modelo.');
     }
 
     const body = {
@@ -232,7 +232,7 @@ ${estado.admin ? `<section class="card config-secao">
     });
     estado.config = { ...estado.config, ...resposta };
     if (!silencioso) {
-      toast('ConfiguraÃ§Ã£o salva.', 'ok');
+      toast('Configuração salva.', 'ok');
       await renderConfig(main);
     }
     return resposta;
@@ -253,18 +253,18 @@ ${estado.admin ? `<section class="card config-secao">
     const botao = evento.currentTarget;
     botao.disabled = true;
     statusTeste.className = 'status-teste';
-    statusTeste.innerHTML = '<span class="spinner pequeno"></span> Testandoâ€¦';
+    statusTeste.innerHTML = '<span class="spinner pequeno"></span> Testando⬦';
 
     try {
       await salvar(true);
       const resultado = await api('/api/ia/testar', { method: 'POST', body: '{}' });
       if (resultado.ok) {
         statusTeste.className = 'status-teste ok';
-        statusTeste.innerHTML = `${icon('check', 16)} ${esc(resultado.mensagem || 'ConexÃ£o funcionando.')}`;
-        toast('ConexÃ£o com a IA funcionando.', 'ok');
+        statusTeste.innerHTML = `${icon('check', 16)} ${esc(resultado.mensagem || 'Conexão funcionando.')}`;
+        toast('Conexão com a IA funcionando.', 'ok');
       } else {
         statusTeste.className = 'status-teste erro';
-        statusTeste.innerHTML = `${icon('alerta', 16)} ${esc(resultado.erro || 'NÃ£o foi possÃ­vel conectar.')}`;
+        statusTeste.innerHTML = `${icon('alerta', 16)} ${esc(resultado.erro || 'Não foi possível conectar.')}`;
       }
     } catch (erro) {
       statusTeste.className = 'status-teste erro';
@@ -277,7 +277,7 @@ ${estado.admin ? `<section class="card config-secao">
   main.querySelector('[data-remover-chave]')?.addEventListener('click', async () => {
     const confirmado = await confirmar({
       titulo: 'Remover a chave de API?',
-      texto: 'A leitura automÃ¡tica vai parar de funcionar atÃ© vocÃª colar uma nova chave.',
+      texto: 'A leitura automática vai parar de funcionar até você colar uma nova chave.',
       confirmar: 'Remover chave',
     });
     if (!confirmado) return;
@@ -321,7 +321,7 @@ ${estado.admin ? `<section class="card config-secao">
       });
       main.querySelector('[data-senha-atual]').value = '';
       main.querySelector('[data-senha-nova]').value = '';
-      toast('Senha atualizada. Os outros aparelhos vÃ£o precisar entrar de novo.', 'ok');
+      toast('Senha atualizada. Os outros aparelhos vão precisar entrar de novo.', 'ok');
     } catch (erro) {
       toast(erro.message, 'erro');
     } finally {
@@ -358,7 +358,7 @@ async function renderEmpresasAdmin(main) {
 
     sec.innerHTML = `<div class="config-cabecalho">
         <span class="icone-caixa">${icon('lista', 20)}</span>
-        <div><h2>Empresas</h2><p>Administre as contas das empresas. Cada uma sÃ³ vÃª as prÃ³prias notas.</p></div>
+        <div><h2>Empresas</h2><p>Administre as contas das empresas. Cada uma só vê as próprias notas.</p></div>
       </div>
       <div class="emp-nova">
         <input type="text" placeholder="Nome da empresa" data-novo-nome />
@@ -369,7 +369,7 @@ async function renderEmpresasAdmin(main) {
       </div>
       <div style="overflow-x:auto;margin-top:14px">
         <table class="tabela-empresas">
-          <thead><tr><th>Nome</th><th>E-mail</th><th>CNPJ</th><th>Status</th><th>AÃ§Ãµes</th></tr></thead>
+          <thead><tr><th>Nome</th><th>E-mail</th><th>CNPJ</th><th>Status</th><th>Ações</th></tr></thead>
           <tbody>${linhas}</tbody>
         </table>
       </div>`;
@@ -379,7 +379,7 @@ async function renderEmpresasAdmin(main) {
       const email = sec.querySelector('[data-novo-email]').value.trim();
       const cnpj = sec.querySelector('[data-novo-cnpj]').value.trim();
       const senha = sec.querySelector('[data-novo-senha]').value;
-      if (nome.length < 2 || !email || senha.length < 6) { toast('Preencha nome, e-mail e senha (mÃ­n. 6).', 'erro'); return; }
+      if (nome.length < 2 || !email || senha.length < 6) { toast('Preencha nome, e-mail e senha (mín. 6).', 'erro'); return; }
       try { await api('/api/empresas', { method: 'POST', body: JSON.stringify({ nome, email, cnpj, senha }) }); toast('Empresa cadastrada.', 'ok'); await recarregar(); }
       catch (e) { toast(e.message || 'Falha ao cadastrar.', 'erro'); }
     });
@@ -390,7 +390,7 @@ async function renderEmpresasAdmin(main) {
     }));
 
     sec.querySelectorAll('[data-emp-senha]').forEach((b) => b.addEventListener('click', async () => {
-      const nova = prompt('Nova senha para a empresa (mÃ­n. 6 caracteres):');
+      const nova = prompt('Nova senha para a empresa (mín. 6 caracteres):');
       if (!nova) return;
       try { await api('/api/empresas/' + b.dataset.empSenha + '/senha', { method: 'POST', body: JSON.stringify({ senha: nova }) }); toast('Senha redefinida.', 'ok'); }
       catch (e) { toast(e.message || 'Falha.', 'erro'); }
