@@ -397,7 +397,7 @@ async function renderEmpresasAdmin(main) {
     }));
 
     sec.querySelectorAll('[data-emp-del]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm('Excluir esta empresa? As notas dela permanecem no banco, mas sem dono.')) return;
+      if (!confirm('Excluir esta empresa? Todas as notas e fotos dela serão apagadas também. Esta ação não pode ser desfeita.')) return;
       try { await api('/api/empresas/' + b.dataset.empDel, { method: 'DELETE' }); await recarregar(); }
       catch (e) { toast(e.message || 'Falha.', 'erro'); }
     }));
