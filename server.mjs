@@ -21,6 +21,11 @@ import {
   lerConfig,
   gravarConfig,
   apagarConfig,
+  criarEmpresa,
+  conferirEmpresa,
+  obterEmpresa,
+  listarEmpresas,
+  fotoPermitida,
 } from './src/db.mjs';
 import { normalizarNota, normalizarBusca } from './src/normalizar.mjs';
 import {
@@ -315,7 +320,16 @@ function ipDaRequisicao(req) {
 
 async function tratarAutenticacao(req, res, caminho, metodo) {
   const seguro = requisicaoSegura(req);
-  const sessaoOk = await tokenValido(db, lerCookie(req, COOKIE_SESSAO));
+  const identidade = await tokenValido(db, lerCookie(req, COOKIE_SESSAO));
+  const sessaoOk = Boolean(identidade);
+  const admin = identidade?.role === 'admin';
+  const empresaId = identidade?.role === 'empresa' ? identidade.id : null;
+  req.identidade = identidade || null;
+  req.admin = admin;
+  req.empresaId = empresaId;
+  // escopo por empresa: admin (null) vê tudo
+  const escopo = admin ? null : empresaId;
+  req.escopo = escopo;
   const senhaDefinida = await temSenha(db);
 
   if (caminho === '/api/saude' && metodo === 'GET') {
@@ -327,6 +341,9 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
     responderJson(res, 200, {
       autenticado: sessaoOk,
       tem_senha: senhaDefinida,
+      role: identidade?.role || null,
+      empresa_id: empresaId,
+      admin,
       versao: VERSAO,
     });
     return true;
@@ -346,9 +363,47 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
       throw new HttpError(401, 'Senha incorreta.');
     }
     limitadorLogin.acertou(ip);
-    const { token, maxAge } = await criarToken(db);
+    const { token, maxAge } = await criarToken(db, { role: 'admin' });
     res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
     responderJson(res, 200, { ok: true });
+    return true;
+  }
+
+  // ---- Cadastro por empresa (público) ----
+  if (caminho === '/api/cadastro-empresa' && metodo === 'POST') {
+    const ip = ipDaRequisicao(req);
+    if (limitadorLogin.bloqueado(ip)) {
+      throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+    }
+    const body = await lerJson(req, 16 * 1024);
+    try {
+      const empresa = await criarEmpresa(db, body);
+      const { token, maxAge } = await criarToken(db, { role: 'empresa', id: empresa.id });
+      res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
+      responderJson(res, 201, { ok: true, empresa });
+    } catch (erro) {
+      limitadorLogin.falhou(ip);
+      throw new HttpError(400, erro.message);
+    }
+    return true;
+  }
+
+  // ---- Login por empresa (público) ----
+  if (caminho === '/api/entrar-empresa' && metodo === 'POST') {
+    const ip = ipDaRequisicao(req);
+    if (limitadorLogin.bloqueado(ip)) {
+      throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+    }
+    const body = await lerJson(req, 16 * 1024);
+    const empresa = await conferirEmpresa(db, body.email, body.senha);
+    if (!empresa) {
+      limitadorLogin.falhou(ip);
+      throw new HttpError(401, 'E-mail ou senha incorretos.');
+    }
+    limitadorLogin.acertou(ip);
+    const { token, maxAge } = await criarToken(db, { role: 'empresa', id: empresa.id });
+    res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
+    responderJson(res, 200, { ok: true, empresa });
     return true;
   }
 
@@ -359,6 +414,10 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
   }
 
   if (caminho === '/api/senha' && metodo === 'POST') {
+    // primeiro acesso (sem senha ainda) pode criar; depois só admin
+    if (senhaDefinida && !admin) {
+      throw new HttpError(403, 'Apenas o administrador pode trocar esta senha.');
+    }
     if (senhaDefinida && !sessaoOk) {
       throw new HttpError(401, 'Entre novamente para trocar a senha.', {
         codigo: 'nao_autenticado',
@@ -386,6 +445,11 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
       return true;
     }
     await servirArquivo(res, PAGINA_LOGIN);
+    return true;
+  }
+
+  if ((caminho === '/cadastro' || caminho === '/cadastro.html') && metodo === 'GET') {
+    await servirArquivo(res, path.join(PUBLICO, 'cadastro.html'));
     return true;
   }
 
@@ -435,6 +499,7 @@ async function rotear(req, res) {
     }
     const imagem = await lerImagem(nome);
     if (!imagem) throw new HttpError(404, 'Foto não encontrada.');
+    if (!(await fotoPermitida(db, nome, req.escopo ?? null))) throw new HttpError(404, 'Foto não encontrada.');
     res.writeHead(200, {
       'Content-Type': imagem.contentType,
       'Content-Length': imagem.buffer.length,
@@ -455,8 +520,11 @@ async function rotear(req, res) {
     throw new HttpError(404, 'Arquivo não encontrado.');
   }
 
+  // escopo por empresa: admin (null) vê tudo; empresa só o que é dela
+  const escopo = req.escopo ?? null;
+
   if (caminho === '/api/estatisticas' && metodo === 'GET') {
-    responderJson(res, 200, await estatisticas(db));
+    responderJson(res, 200, await estatisticas(db, new Date(), escopo));
     return;
   }
 
@@ -464,7 +532,7 @@ async function rotear(req, res) {
     const filtros = filtrosDaUrl(url);
     const limite = url.searchParams.get('limite') || 100;
     const offset = url.searchParams.get('offset') || 0;
-    responderJson(res, 200, await listarNotas(db, filtros, limite, offset));
+    responderJson(res, 200, await listarNotas(db, filtros, limite, offset, escopo));
     return;
   }
 
@@ -476,7 +544,7 @@ async function rotear(req, res) {
 
     const previa = normalizarNota(body);
     if (previa.chave_acesso) {
-      const duplicada = await buscarPorChave(db, previa.chave_acesso);
+      const duplicada = await buscarPorChave(db, previa.chave_acesso, 0, escopo);
       if (duplicada) {
         throw new HttpError(409, 'Esta nota já está cadastrada.', { id: duplicada.id });
       }
@@ -484,7 +552,7 @@ async function rotear(req, res) {
 
     const arquivos = await salvarParDeImagens(body.foto, body.thumb);
     try {
-      const nota = await criarNota(db, dadosNota(body), arquivos);
+      const nota = await criarNota(db, dadosNota(body), arquivos, req.empresaId ?? null);
       responderJson(res, 201, { nota });
     } catch (erro) {
       await apagarImagem(arquivos.foto);
@@ -500,7 +568,7 @@ async function rotear(req, res) {
   const notaMatch = caminho.match(/^\/api\/notas\/(\d+)$/);
   if (notaMatch) {
     const id = Number(notaMatch[1]);
-    const existente = await obterNota(db, id);
+    const existente = await obterNota(db, id, escopo);
     if (!existente) throw new HttpError(404, 'Nota não encontrada.');
 
     if (metodo === 'GET') {
@@ -512,7 +580,7 @@ async function rotear(req, res) {
       const body = await lerJson(req);
       const previa = normalizarNota(body);
       if (previa.chave_acesso) {
-        const duplicada = await buscarPorChave(db, previa.chave_acesso, id);
+        const duplicada = await buscarPorChave(db, previa.chave_acesso, id, escopo);
         if (duplicada) {
           throw new HttpError(409, 'A chave desta nota já pertence a outra nota.', {
             id: duplicada.id,
@@ -526,7 +594,7 @@ async function rotear(req, res) {
       }
 
       try {
-        const nota = await atualizarNota(db, id, dadosNota(body), arquivos);
+        const nota = await atualizarNota(db, id, dadosNota(body), arquivos, escopo);
         if (arquivos) {
           if (existente.foto_url && arquivos.foto !== existente.foto_url.split('/').pop()) {
             await apagarImagem(existente.foto_url.split('/').pop());
@@ -555,13 +623,13 @@ async function rotear(req, res) {
       if (typeof body.conferida !== 'boolean') {
         throw new HttpError(400, 'Informe se a nota foi conferida.');
       }
-      const nota = await definirConferida(db, id, body.conferida);
+      const nota = await definirConferida(db, id, body.conferida, escopo);
       responderJson(res, 200, { nota });
       return;
     }
 
     if (metodo === 'DELETE') {
-      const arquivos = await excluirNota(db, id);
+      const arquivos = await excluirNota(db, id, escopo);
       if (arquivos) {
         await apagarImagem(arquivos.foto);
         if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
@@ -582,6 +650,9 @@ async function rotear(req, res) {
   }
 
   if (caminho === '/api/config' && metodo === 'PUT') {
+    if (!req.admin) {
+      throw new HttpError(403, 'Apenas o administrador pode alterar a configuração de IA.');
+    }
     const body = await lerJson(req);
     const base = String(body.base_url || '').trim();
     if (base && !/^https?:\/\//i.test(base)) {
@@ -633,7 +704,7 @@ async function rotear(req, res) {
   }
 
   if (caminho === '/api/exportar.csv' && metodo === 'GET') {
-    const notas = await todasNotas(db, filtrosDaUrl(url));
+    const notas = await todasNotas(db, filtrosDaUrl(url), escopo);
     const csv = gerarCsv(notas);
     const nome = `notas-${new Date().toISOString().slice(0, 10)}.csv`;
     res.writeHead(200, {

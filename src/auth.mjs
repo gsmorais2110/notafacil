@@ -53,24 +53,61 @@ async function segredo(db) {
   return novo;
 }
 
-export async function criarToken(db) {
+function base64url(obj) {
+  return Buffer.from(JSON.stringify(obj)).toString('base64url');
+}
+
+function assinar(segredoValor, dado) {
+  return createHmac('sha256', segredoValor).update(dado).digest('hex');
+}
+
+// identidade: { role: 'admin' } ou { role: 'empresa', id }
+export async function criarToken(db, identidade = { role: 'admin', id: null }) {
+  const seg = await segredo(db);
   const expira = Date.now() + DIAS_SESSAO * 24 * 60 * 60 * 1000;
-  const assinatura = createHmac('sha256', await segredo(db)).update(String(expira)).digest('hex');
+  const payload = base64url({
+    role: identidade.role === 'empresa' ? 'empresa' : 'admin',
+    id: identidade.role === 'empresa' ? Number(identidade.id) : null,
+    exp: expira,
+  });
+  const assinatura = assinar(seg, payload);
   return {
-    token: `${expira}.${assinatura}`,
+    token: `${payload}.${assinatura}`,
     maxAge: DIAS_SESSAO * 24 * 60 * 60,
   };
 }
 
+// Devolve { role, id } ou false.
 export async function tokenValido(db, token) {
   if (!token || typeof token !== 'string') return false;
-  const [expiraTexto, assinatura] = token.split('.');
-  const expira = Number(expiraTexto);
-  if (!Number.isFinite(expira) || expira < Date.now()) return false;
-  if (!assinatura) return false;
-  const esperada = createHmac('sha256', await segredo(db)).update(String(expira)).digest('hex');
+  const partes = token.split('.');
+  if (partes.length !== 2) return false;
+  const [dado, assinatura] = partes;
+  const seg = await segredo(db);
+  const esperada = assinar(seg, dado);
   if (assinatura.length !== esperada.length) return false;
-  return timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperada));
+  if (!timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperada))) return false;
+
+  // Formato antigo (admin): "<expiraNum>.<sig>"
+  if (/^\d+$/.test(dado)) {
+    const expira = Number(dado);
+    if (!Number.isFinite(expira) || expira < Date.now()) return false;
+    return { role: 'admin', id: null };
+  }
+
+  // Formato novo: base64url(JSON).<sig>
+  try {
+    const payload = JSON.parse(Buffer.from(dado, 'base64url').toString('utf8'));
+    if (!Number.isFinite(payload.exp) || payload.exp < Date.now()) return false;
+    if (payload.role === 'empresa') {
+      const id = Number(payload.id);
+      if (!Number.isFinite(id)) return false;
+      return { role: 'empresa', id };
+    }
+    return { role: 'admin', id: null };
+  } catch {
+    return false;
+  }
 }
 
 export function lerCookie(req, nome) {

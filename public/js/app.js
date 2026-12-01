@@ -1,5 +1,5 @@
 import { esc, icon, sair, toast } from './comum.js';
-import { carregarConfig } from './estado.js';
+import { carregarConfig, estado } from './estado.js';
 import { renderInicio } from './views/inicio.js';
 import { renderNotas } from './views/notas.js';
 import { renderEditor } from './views/editor.js';
@@ -128,4 +128,10 @@ window.addEventListener('online', () => {
 });
 
 if (!location.hash) location.hash = '#/inicio';
+// descobre papel do usuário (admin vs empresa)
+fetch('/api/sessao', { headers: { Accept: 'application/json' } })
+  .then((r) => r.json())
+  .then((d) => { estado.role = d.role; estado.admin = Boolean(d.admin); })
+  .catch(() => {})
+  .finally(() => render());
 render();

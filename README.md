@@ -41,7 +41,7 @@ No primeiro acesso, o sistema pede para você **criar uma senha**. Ela protege a
 
 ## Senha de acesso
 
-- A senha é guardada no banco local, de forma criptografada (nunca em texto puro).
+- A senha é guardada no banco (Supabase), de forma criptografada (nunca em texto puro).
 - A sessão dura **30 dias** no aparelho. Para sair, use **Sair do sistema** nos Ajustes.
 - Para trocar a senha, abra **Ajustes → Senha de acesso**.
 - Se esquecer a senha, rode no terminal, dentro da pasta do projeto:
@@ -49,6 +49,11 @@ No primeiro acesso, o sistema pede para você **criar uma senha**. Ela protege a
 ```bash
 node src/senha.mjs "minha nova senha"
 ```
+
+## Administrador + empresas
+
+- **Administrador**: o login com a senha acima (padrão `/entrar` → *Administrador*). Vê **todas** as notas e é o único que configura a IA e a senha de admin.
+- **Empresa**: cadastro separado em `/cadastro`, login em `/entrar` → *Empresa* (e-mail + senha). Cada empresa vê **só as próprias notas**.
 
 Isso troca a senha e encerra as sessões abertas nos outros aparelhos.
 

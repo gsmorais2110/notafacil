@@ -135,7 +135,7 @@ export async function renderConfig(main) {
           <p class="campo-dica">O banco e as fotos ficam no Supabase, protegidos pela sua senha. Faça backup pelo painel do Supabase ou exportando o CSV.</p>
         </section>
 
-        <section class="card config-secao">
+${estado.admin ? `<section class="card config-secao">
           <div class="config-cabecalho">
             <span class="icone-caixa">${icon('cadeado', 20)}</span>
             <div>
@@ -161,7 +161,7 @@ export async function renderConfig(main) {
             <button class="btn btn-fantasma" type="button" data-sair>${icon('cadeado', 18)} Sair do sistema</button>
           </div>
           <p class="campo-dica">A sessão dura 30 dias neste aparelho. Ao trocar a senha, os outros aparelhos precisam entrar de novo.</p>
-        </section>
+        </section>` : ''}
 
         <section class="card config-secao">
           <div class="config-cabecalho">

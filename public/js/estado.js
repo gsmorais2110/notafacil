@@ -2,6 +2,8 @@ import { api } from './comum.js';
 
 export const estado = {
   config: null,
+  role: null,
+  admin: false,
   filtros: {
     busca: '',
     mes: '',

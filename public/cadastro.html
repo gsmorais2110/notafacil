@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#155e43" />
+    <title>Cadastrar empresa — NotaFácil</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      :root { --bg:#f4f2ec; --surface:#fffdf8; --line:#e3ded2; --ink:#1e1c17; --muted:#4b463d; --green:#155e43; }
+      * { box-sizing: border-box; }
+      body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--ink); font-family:"Segoe UI", system-ui, -apple-system, sans-serif; padding:24px; }
+      .caixa { width:100%; max-width:420px; }
+      .cartao { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:28px; }
+      h1 { margin:0 0 6px; font-size:1.5rem; }
+      .subtitulo { margin:0 0 18px; color:var(--muted); font-size:0.95rem; }
+      .campo { margin-bottom:14px; }
+      label { display:block; font-weight:600; font-size:0.85rem; margin-bottom:6px; }
+      input { width:100%; padding:11px 12px; border:1px solid #d4cec0; border-radius:10px; font:inherit; }
+      input:focus { outline:2px solid rgba(21,94,67,.25); border-color:var(--green); }
+      .btn { width:100%; padding:12px; border:0; border-radius:10px; background:var(--green); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+      .btn:disabled { opacity:.6; cursor:default; }
+      .erro { display:none; background:#fde8e6; color:#b42318; border:1px solid #f3c9c5; padding:10px 12px; border-radius:10px; font-size:0.9rem; margin-bottom:14px; }
+      .erro.visivel { display:block; }
+      .dica { color:#777065; font-size:0.85rem; margin-top:12px; text-align:center; }
+      .dica a { color:var(--green); font-weight:600; }
+      .rodape { color:#777065; font-size:0.85rem; text-align:center; margin-top:18px; }
+    </style>
+  </head>
+  <body>
+    <div class="caixa">
+      <main class="cartao">
+        <h1>Cadastrar empresa</h1>
+        <p class="subtitulo">Crie sua conta. Cada empresa vê só as próprias notas.</p>
+
+        <p class="erro" id="erro" role="alert"></p>
+
+        <form id="form" novalidate>
+          <div class="campo">
+            <label for="nome">Nome da empresa</label>
+            <input id="nome" name="nome" type="text" required autofocus />
+          </div>
+          <div class="campo">
+            <label for="email">E-mail</label>
+            <input id="email" name="email" type="email" autocomplete="username" required />
+          </div>
+          <div class="campo">
+            <label for="cnpj">CNPJ <span style="font-weight:400;color:#777065">(opcional)</span></label>
+            <input id="cnpj" name="cnpj" type="text" inputmode="numeric" />
+          </div>
+          <div class="campo">
+            <label for="senha">Senha</label>
+            <input id="senha" name="senha" type="password" autocomplete="new-password" required />
+          </div>
+          <div class="campo">
+            <label for="confirmar">Repita a senha</label>
+            <input id="confirmar" name="confirmar" type="password" autocomplete="new-password" required />
+          </div>
+          <button class="btn" type="submit" id="enviar">Cadastrar e entrar</button>
+        </form>
+        <p class="dica"><a href="/entrar">Já tem conta? Entrar</a></p>
+      </main>
+      <p class="rodape"><strong>Dados no Supabase.</strong><br />Nenhuma nota sai daqui sem você pedir.</p>
+    </div>
+
+    <script>
+      (function () {
+        const form = document.getElementById('form');
+        const erro = document.getElementById('erro');
+        const enviar = document.getElementById('enviar');
+        function mostrarErro(m) { erro.textContent = m; erro.classList.toggle('visivel', Boolean(m)); }
+
+        form.addEventListener('submit', async function (e) {
+          e.preventDefault();
+          mostrarErro('');
+          const nome = document.getElementById('nome').value.trim();
+          const email = document.getElementById('email').value.trim();
+          const cnpj = document.getElementById('cnpj').value.trim();
+          const senha = document.getElementById('senha').value;
+          const confirmar = document.getElementById('confirmar').value;
+
+          if (nome.length < 2) { mostrarErro('Informe o nome da empresa.'); return; }
+          if (!email) { mostrarErro('Informe o e-mail.'); return; }
+          if (senha.length < 6) { mostrarErro('A senha precisa ter pelo menos 6 caracteres.'); return; }
+          if (senha !== confirmar) { mostrarErro('As duas senhas não são iguais.'); return; }
+
+          enviar.disabled = true;
+          try {
+            const resposta = await fetch('/api/cadastro-empresa', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ nome, email, cnpj, senha }),
+            });
+            const dados = await resposta.json().catch(() => ({}));
+            if (!resposta.ok) { mostrarErro(dados.erro || 'Não foi possível cadastrar.'); enviar.disabled = false; return; }
+            location.replace('/');
+          } catch {
+            mostrarErro('Não foi possível falar com o sistema.');
+            enviar.disabled = false;
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
