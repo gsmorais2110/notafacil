@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
 import { montarBusca, normalizarBusca, normalizarNota } from './normalizar.mjs';
+import { assinarImagens } from './storage.mjs';
 
 const { Pool } = pg;
 
@@ -22,15 +23,17 @@ function numero(valor) {
   return Number.isFinite(n) ? n : 0;
 }
 
-function notaDaLinha(linha, completa = true) {
+function notaDaLinha(linha, completa = true, assinadas = null) {
   if (!linha) return null;
 
-  const fotoUrl = linha.foto_arquivo
-    ? `/fotos/${encodeURIComponent(linha.foto_arquivo)}`
-    : '';
-  const thumbUrl = linha.thumb_arquivo
-    ? `/fotos/${encodeURIComponent(linha.thumb_arquivo)}`
-    : fotoUrl;
+  const endereco = (arquivo) => {
+    if (!arquivo) return '';
+    const assinada = assinadas && assinadas.get(arquivo);
+    return assinada || `/fotos/${encodeURIComponent(arquivo)}`;
+  };
+
+  const fotoUrl = endereco(linha.foto_arquivo);
+  const thumbUrl = endereco(linha.thumb_arquivo) || fotoUrl;
 
   const nota = {
     id: numero(linha.id),
@@ -251,7 +254,9 @@ export async function obterNota(db, id, empresaId = null) {
     `SELECT * FROM notafacil_notas WHERE ${condicoes.join(' AND ')}`,
     params
   );
-  return notaDaLinha(rows[0], true);
+  if (!rows[0]) return null;
+  const [nota] = await montarNotas(rows, true);
+  return nota;
 }
 
 export async function atualizarNota(db, id, entrada, arquivos = null, empresaId = null) {
@@ -393,6 +398,25 @@ function montarWhere(filtros = {}, empresaId = null) {
   };
 }
 
+async function montarNotas(linhas, completa) {
+  const arquivos = [];
+  for (const linha of linhas) {
+    if (linha.foto_arquivo) arquivos.push(linha.foto_arquivo);
+    if (linha.thumb_arquivo) arquivos.push(linha.thumb_arquivo);
+  }
+
+  let assinadas = null;
+  if (arquivos.length) {
+    try {
+      assinadas = await assinarImagens([...new Set(arquivos)]);
+    } catch {
+      assinadas = null;
+    }
+  }
+
+  return linhas.map((linha) => notaDaLinha(linha, completa, assinadas));
+}
+
 export async function listarNotas(db, filtros = {}, limite = 100, offset = 0, empresaId = null) {
   const where = montarWhere(filtros, empresaId);
   const limiteSeguro = Math.min(Math.max(Number(limite) || 100, 1), 1000);
@@ -417,7 +441,7 @@ export async function listarNotas(db, filtros = {}, limite = 100, offset = 0, em
 
   const r = resumo.rows[0] || {};
   return {
-    notas: linhas.rows.map((linha) => notaDaLinha(linha, false)),
+    notas: await montarNotas(linhas.rows, false),
     total: numero(r.qtd),
     soma: numero(r.soma),
     tributos: numero(r.tributos),
@@ -432,7 +456,7 @@ export async function todasNotas(db, filtros = {}, empresaId = null) {
      LIMIT 10000`,
     where.params
   );
-  return rows.map((linha) => notaDaLinha(linha, true));
+  return montarNotas(rows, true);
 }
 
 function chaveMes(data) {
@@ -442,57 +466,53 @@ function chaveMes(data) {
 export async function estatisticas(db, referencia = new Date(), empresaId = null) {
   const mesAtual = chaveMes(referencia);
 
-  // fragmento de escopo + base de params por consulta
-  const condEmpresa = empresaId === null || empresaId === undefined ? '' : 'empresa_id = $X';
-  const escopo = (inicioParam, junta = 'AND') => {
-    if (!condEmpresa) return { sql: '', params: [] };
-    return { sql: ` ${junta} empresa_id = $${inicioParam}`, params: [empresaId] };
-  };
-
-  const e1 = escopo(2); // doMes: $1=mes; empresa=$2
-  const doMes = await db.consultar(
-    `SELECT COUNT(*) AS qtd,
-            COALESCE(SUM(valor_total), 0) AS total,
-            COALESCE(SUM(tributos_total), 0) AS tributos
-     FROM notafacil_notas WHERE data_emissao LIKE $1${e1.sql}`,
-    [`${mesAtual}%`, ...e1.params]
-  );
-
-  const ePend = escopo(1, 'WHERE');
-  const pendentes = await db.consultar(
-    `SELECT COUNT(*) AS qtd FROM notafacil_notas WHERE conferida = FALSE${condEmpresa ? ' AND empresa_id = $1' : ''}`,
-    condEmpresa ? [empresaId] : []
-  );
-
-  const eGeral = escopo(1, 'WHERE');
-  const geral = await db.consultar(
-    `SELECT COUNT(*) AS qtd,
-            COALESCE(SUM(valor_total), 0) AS total,
-            COALESCE(SUM(tributos_total), 0) AS tributos
-     FROM notafacil_notas${eGeral.sql}`,
-    eGeral.params
-  );
-
   const meses = [];
   for (let i = 5; i >= 0; i -= 1) {
     const d = new Date(referencia.getFullYear(), referencia.getMonth() - i, 1);
     meses.push({ mes: chaveMes(d), total: 0, qtd: 0 });
   }
-
   const inicio = `${meses[0].mes}-01`;
-  const eMes = escopo(2); // $1=inicio; empresa=$2
-  const porMes = await db.consultar(
-    `SELECT substr(data_emissao, 1, 7) AS mes,
-            COUNT(*) AS qtd,
-            COALESCE(SUM(valor_total), 0) AS total
-     FROM notafacil_notas
-     WHERE data_emissao >= $1${eMes.sql}
-     GROUP BY mes`,
-    [inicio, ...eMes.params]
+
+  const temEscopo = empresaId !== null && empresaId !== undefined;
+  const params = [`${mesAtual}%`, inicio];
+  if (temEscopo) params.push(empresaId);
+  const filtroEmpresa = temEscopo ? ' WHERE empresa_id = $3' : '';
+
+  // Uma unica ida ao banco para todos os numeros da tela inicial.
+  const agregado = await db.consultar(
+    `WITH base AS (SELECT * FROM notafacil_notas${filtroEmpresa})
+     SELECT
+       (SELECT COUNT(*) FROM base) AS qtd_geral,
+       (SELECT COALESCE(SUM(valor_total), 0) FROM base) AS total_geral,
+       (SELECT COALESCE(SUM(tributos_total), 0) FROM base) AS trib_geral,
+       (SELECT COUNT(*) FROM base WHERE data_emissao LIKE $1) AS qtd_mes,
+       (SELECT COALESCE(SUM(valor_total), 0) FROM base WHERE data_emissao LIKE $1) AS total_mes,
+       (SELECT COALESCE(SUM(tributos_total), 0) FROM base WHERE data_emissao LIKE $1) AS trib_mes,
+       (SELECT COUNT(*) FROM base WHERE conferida = FALSE) AS pendentes,
+       (SELECT COALESCE(json_agg(json_build_object('mes', mes, 'qtd', qtd, 'total', total)), '[]'::json)
+          FROM (SELECT substr(data_emissao, 1, 7) AS mes,
+                       COUNT(*) AS qtd,
+                       COALESCE(SUM(valor_total), 0) AS total
+                  FROM base
+                 WHERE data_emissao >= $2
+                 GROUP BY 1
+                 ORDER BY 1) m) AS por_mes,
+       (SELECT COALESCE(json_agg(json_build_object('categoria', categoria, 'qtd', qtd, 'total', total)), '[]'::json)
+          FROM (SELECT COALESCE(NULLIF(categoria, ''), 'Sem categoria') AS categoria,
+                       COUNT(*) AS qtd,
+                       COALESCE(SUM(valor_total), 0) AS total
+                  FROM base
+                 WHERE data_emissao LIKE $1
+                 GROUP BY 1
+                 ORDER BY 3 DESC
+                 LIMIT 6) c) AS categorias`,
+    params
   );
 
+  const r = agregado.rows[0] || {};
+
   const mapaMeses = new Map(
-    porMes.rows.map((linha) => [
+    (Array.isArray(r.por_mes) ? r.por_mes : []).map((linha) => [
       linha.mes,
       { mes: linha.mes, total: numero(linha.total), qtd: numero(linha.qtd) },
     ])
@@ -505,102 +525,84 @@ export async function estatisticas(db, referencia = new Date(), empresaId = null
     }
   }
 
-  const eCat = escopo(2); // $1=mes; empresa=$2
-  const categorias = await db.consultar(
-    `SELECT COALESCE(NULLIF(categoria, ''), 'Sem categoria') AS categoria,
-            COUNT(*) AS qtd,
-            COALESCE(SUM(valor_total), 0) AS total
-     FROM notafacil_notas
-     WHERE data_emissao LIKE $1${eCat.sql}
-     GROUP BY categoria
-     ORDER BY total DESC
-     LIMIT 6`,
-    [`${mesAtual}%`, ...eCat.params]
-  );
-
-  const eRec = escopo(1, 'WHERE');
   const recentes = await db.consultar(
-    `SELECT * FROM notafacil_notas${eRec.sql}
+    `SELECT * FROM notafacil_notas${temEscopo ? ' WHERE empresa_id = $1' : ''}
      ORDER BY criado_em DESC, id DESC
      LIMIT 5`,
-    eRec.params
+    temEscopo ? [empresaId] : []
   );
 
-  const mes = doMes.rows[0] || {};
-  const total = geral.rows[0] || {};
   return {
     mesAtual,
     doMes: {
-      qtd: numero(mes.qtd),
-      total: numero(mes.total),
-      tributos: numero(mes.tributos),
+      qtd: numero(r.qtd_mes),
+      total: numero(r.total_mes),
+      tributos: numero(r.trib_mes),
     },
-    pendentes: numero(pendentes.rows[0]?.qtd),
+    pendentes: numero(r.pendentes),
     geral: {
-      qtd: numero(total.qtd),
-      total: numero(total.total),
-      tributos: numero(total.tributos),
+      qtd: numero(r.qtd_geral),
+      total: numero(r.total_geral),
+      tributos: numero(r.trib_geral),
     },
     meses,
-    categorias: categorias.rows.map((linha) => ({
+    categorias: (Array.isArray(r.categorias) ? r.categorias : []).map((linha) => ({
       categoria: linha.categoria,
       qtd: numero(linha.qtd),
       total: numero(linha.total),
     })),
-    recentes: recentes.rows.map((linha) => notaDaLinha(linha, false)),
+    recentes: await montarNotas(recentes.rows, false),
   };
 }
 
 export async function relatorio(db, filtros = {}, empresaId = null) {
   const where = montarWhere(filtros, empresaId);
 
-  const total = await db.consultar(
-    `SELECT COUNT(*) AS qtd,
-            COALESCE(SUM(valor_total),0) AS total,
-            COALESCE(SUM(tributos_total),0) AS tributos,
-            COALESCE(AVG(valor_total),0) AS media
-     FROM notafacil_notas ${where.sql}`,
+  // Uma unica consulta entrega todos os blocos do relatorio.
+  const { rows } = await db.consultar(
+    `WITH base AS (SELECT * FROM notafacil_notas ${where.sql}),
+     tot AS (
+       SELECT COUNT(*) AS qtd,
+              COALESCE(SUM(valor_total), 0) AS total,
+              COALESCE(SUM(tributos_total), 0) AS tributos,
+              COALESCE(AVG(valor_total), 0) AS media
+         FROM base
+     )
+     SELECT t.qtd, t.total, t.tributos, t.media,
+       (SELECT COUNT(*) FROM base WHERE conferida = FALSE) AS pendentes,
+       (SELECT COALESCE(json_agg(json_build_object('chave', chave, 'qtd', qtd, 'total', total)), '[]'::json)
+          FROM (SELECT substr(data_emissao, 1, 7) AS chave,
+                       COUNT(*) AS qtd,
+                       COALESCE(SUM(valor_total), 0) AS total
+                  FROM base GROUP BY 1 ORDER BY 1) m) AS por_mes,
+       (SELECT COALESCE(json_agg(json_build_object('chave', chave, 'qtd', qtd, 'total', total)), '[]'::json)
+          FROM (SELECT COALESCE(NULLIF(categoria, ''), 'Outros') AS chave,
+                       COUNT(*) AS qtd,
+                       COALESCE(SUM(valor_total), 0) AS total
+                  FROM base GROUP BY 1 ORDER BY 3 DESC) c) AS por_categoria,
+       (SELECT COALESCE(json_agg(json_build_object('chave', chave, 'qtd', qtd, 'total', total)), '[]'::json)
+          FROM (SELECT COALESCE(NULLIF(tipo_documento, ''), 'Outro') AS chave,
+                       COUNT(*) AS qtd,
+                       COALESCE(SUM(valor_total), 0) AS total
+                  FROM base GROUP BY 1 ORDER BY 3 DESC) tp) AS por_tipo
+     FROM tot t`,
     where.params
   );
 
-  const pendentes = await db.consultar(
-    `SELECT COUNT(*) AS qtd FROM notafacil_notas ${where.sql ? where.sql + ' AND' : 'WHERE'} conferida = FALSE`,
-    where.params
-  );
+  const t = rows[0] || {};
+  const lista = (valor) => (Array.isArray(valor) ? valor : []);
 
-  const porMes = await db.consultar(
-    `SELECT substr(data_emissao,1,7) AS chave, COUNT(*) AS qtd, COALESCE(SUM(valor_total),0) AS total
-     FROM notafacil_notas ${where.sql}
-     GROUP BY chave ORDER BY chave`,
-    where.params
-  );
-
-  const porCategoria = await db.consultar(
-    `SELECT COALESCE(NULLIF(categoria,''),'Outros') AS chave, COUNT(*) AS qtd, COALESCE(SUM(valor_total),0) AS total
-     FROM notafacil_notas ${where.sql}
-     GROUP BY chave ORDER BY total DESC`,
-    where.params
-  );
-
-  const porTipo = await db.consultar(
-    `SELECT COALESCE(NULLIF(tipo_documento,''),'Outro') AS chave, COUNT(*) AS qtd, COALESCE(SUM(valor_total),0) AS total
-     FROM notafacil_notas ${where.sql}
-     GROUP BY chave ORDER BY total DESC`,
-    where.params
-  );
-
-  const t = total.rows[0] || {};
   return {
     total: {
       qtd: numero(t.qtd),
       total: numero(t.total),
       tributos: numero(t.tributos),
       media: numero(t.media),
-      pendentes: numero(pendentes.rows[0]?.qtd),
+      pendentes: numero(t.pendentes),
     },
-    porMes: porMes.rows.map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
-    porCategoria: porCategoria.rows.map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
-    porTipo: porTipo.rows.map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
+    porMes: lista(t.por_mes).map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
+    porCategoria: lista(t.por_categoria).map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
+    porTipo: lista(t.por_tipo).map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
   };
 }
 

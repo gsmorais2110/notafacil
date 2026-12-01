@@ -91,3 +91,69 @@ export async function removerImagem(nome) {
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Links assinados
+//
+// O navegador busca as fotos direto no Supabase (mesma regiao dos dados), sem
+// passar pelo servidor do Render. Isso tira dois saltos por imagem.
+// O bucket continua privado: a URL expira em 1 hora.
+// ---------------------------------------------------------------------------
+
+const VALIDADE_SEGUNDOS = 3600;
+const MARGEM_SEGUNDOS = 300;
+const cacheAssinadas = new Map(); // nome -> { url, expiraEm }
+
+function urlAbsoluta(assinada) {
+  if (/^https?:\/\//i.test(assinada)) return assinada;
+  return `${urlBase()}/storage/v1${assinada.startsWith('/') ? '' : '/'}${assinada}`;
+}
+
+export async function assinarImagens(nomes = []) {
+  const mapa = new Map();
+  if (!storageConfigurado() || !nomes.length) return mapa;
+
+  const agora = Date.now();
+  const faltando = [];
+
+  for (const nome of nomes) {
+    const guardada = cacheAssinadas.get(nome);
+    if (guardada && guardada.expiraEm > agora) mapa.set(nome, guardada.url);
+    else faltando.push(nome);
+  }
+
+  if (!faltando.length) return mapa;
+
+  try {
+    const resposta = await fetch(
+      `${urlBase()}/storage/v1/object/sign/${encodeURIComponent(nomeBucket())}`,
+      {
+        method: 'POST',
+        headers: cabecalhos({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ expiresIn: VALIDADE_SEGUNDOS, paths: faltando }),
+      }
+    );
+
+    if (!resposta.ok) {
+      console.warn(`[storage] nao foi possivel assinar ${faltando.length} foto(s) (${resposta.status}).`);
+      return mapa;
+    }
+
+    const lista = await resposta.json();
+    if (!Array.isArray(lista)) return mapa;
+
+    for (const item of lista) {
+      if (!item || !item.path || !item.signedURL) continue;
+      const endereco = urlAbsoluta(item.signedURL);
+      mapa.set(item.path, endereco);
+      cacheAssinadas.set(item.path, {
+        url: endereco,
+        expiraEm: agora + (VALIDADE_SEGUNDOS - MARGEM_SEGUNDOS) * 1000,
+      });
+    }
+  } catch (erro) {
+    console.warn('[storage] falha ao assinar fotos:', erro.message);
+  }
+
+  return mapa;
+}
