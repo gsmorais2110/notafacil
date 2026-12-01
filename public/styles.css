@@ -37,9 +37,7 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
-  background:
-    radial-gradient(1100px 500px at 90% -10%, rgba(21, 94, 67, 0.07), transparent 65%),
-    var(--fundo);
+  background: var(--fundo);
   color: var(--tinta);
   font-family: var(--fonte);
   font-size: 15px;
@@ -55,19 +53,19 @@ h1, h2, h3, p {
 h1 {
   font-size: clamp(1.55rem, 1.2rem + 1.2vw, 2.05rem);
   line-height: 1.15;
-  letter-spacing: -0.025em;
-  font-weight: 750;
+  letter-spacing: -0.01em;
+  font-weight: 600;
 }
 
 h2 {
   font-size: 1.05rem;
   letter-spacing: -0.015em;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 h3 {
   font-size: 0.95rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 a {
@@ -239,7 +237,7 @@ img {
   align-items: center;
   gap: 6px;
   font-size: 0.74rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--acento-texto);
 }
 
@@ -327,7 +325,7 @@ img {
   gap: 7px;
   color: var(--fraco);
   font-size: 0.85rem;
-  font-weight: 650;
+  font-weight: 600;
   margin-bottom: 13px;
   min-height: 32px;
 }
@@ -340,10 +338,8 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
   font-size: 0.69rem;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--acento);
 }
 
@@ -539,7 +535,7 @@ img {
   border: 1px solid var(--linha);
   color: var(--tinta-2);
   font-size: 0.73rem;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -550,7 +546,7 @@ img {
   padding: 3px 8px;
   border-radius: 999px;
   font-size: 0.71rem;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -583,23 +579,11 @@ img {
   gap: 24px;
   padding: clamp(24px, 3.4vw, 42px);
   border-radius: 22px;
-  background:
-    radial-gradient(700px 300px at 100% 0%, rgba(255, 253, 247, 0.16), transparent 60%),
-    linear-gradient(135deg, #155e43, #124e39 65%, #0f4633);
+  background: var(--acento);
   color: #fffdf7;
-  box-shadow: 0 22px 50px -30px rgba(15, 70, 51, 0.75);
+  box-shadow: 0 12px 30px -18px rgba(30, 28, 23, 0.3);
 }
 
-.hero::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(255, 253, 247, 0.12) 0.7px, transparent 0.7px);
-  background-size: 12px 12px;
-  opacity: 0.5;
-  pointer-events: none;
-  mask-image: linear-gradient(90deg, transparent 45%, #000);
-}
 
 .hero-texto {
   position: relative;
@@ -714,7 +698,7 @@ img {
 .stat-rotulo {
   color: var(--fraco);
   font-size: 0.74rem;
-  font-weight: 650;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -787,7 +771,7 @@ img {
   max-width: 44px;
   display: flex;
   align-items: flex-end;
-  background: linear-gradient(180deg, transparent, var(--fundo-2));
+  background: transparent;
   border-radius: 8px 8px 4px 4px;
   overflow: hidden;
 }
@@ -796,24 +780,24 @@ img {
   width: 100%;
   min-height: 3px;
   border-radius: 8px 8px 4px 4px;
-  background: linear-gradient(180deg, #2b8a62, var(--acento));
-  transition: height 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--linha-forte);
+  transition: background-color 0.2s ease;
 }
 
 .barra-col.atual .barra {
-  background: linear-gradient(180deg, #d3a34a, #b57c14);
+  background: var(--acento);
 }
 
 .barra-rotulo {
   font-size: 0.68rem;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--fraco);
   white-space: nowrap;
 }
 
 .barra-col.atual .barra-rotulo {
   color: var(--tinta);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 /* Categorias ------------------------------------------------------------ */
@@ -833,7 +817,7 @@ img {
 
 .categoria-item strong {
   font-size: 0.85rem;
-  font-weight: 650;
+  font-weight: 600;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -843,7 +827,7 @@ img {
 .categoria-item .valor {
   font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .categoria-barra {
@@ -937,7 +921,7 @@ img {
 }
 
 .nota-valor {
-  font-weight: 750;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   font-size: 0.9rem;
   white-space: nowrap;
@@ -1036,7 +1020,7 @@ img {
 }
 
 .aviso a {
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -1081,16 +1065,10 @@ img {
 }
 
 .esqueleto {
-  background: linear-gradient(90deg, var(--fundo-2) 25%, #f4f1e9 37%, var(--fundo-2) 63%);
-  background-size: 400% 100%;
-  animation: brilhar 1.3s ease infinite;
+  background: var(--fundo-2);
   border-radius: 8px;
 }
 
-@keyframes brilhar {
-  0% { background-position: 100% 0; }
-  100% { background-position: 0 0; }
-}
 
 /* Toasts ---------------------------------------------------------------- */
 
@@ -1352,7 +1330,7 @@ img {
     border-radius: 10px;
     color: var(--fraco);
     font-size: 0.65rem;
-    font-weight: 650;
+    font-weight: 600;
   }
 
   .nav-inferior a svg {
