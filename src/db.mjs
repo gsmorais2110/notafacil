@@ -365,6 +365,15 @@ function montarWhere(filtros = {}, empresaId = null) {
   if (filtros.categoria) {
     filtro('categoria', '=', filtros.categoria);
   }
+  if (filtros.tipo) {
+    filtro('tipo_documento', '=', filtros.tipo);
+  }
+  if (filtros.de) {
+    filtro('data_emissao', '>=', filtros.de);
+  }
+  if (filtros.ate) {
+    filtro('data_emissao', '<=', filtros.ate);
+  }
   if (filtros.status === 'pendente') condicoes.push('conferida = FALSE');
   if (filtros.status === 'conferida') condicoes.push('conferida = TRUE');
 
@@ -539,6 +548,59 @@ export async function estatisticas(db, referencia = new Date(), empresaId = null
       total: numero(linha.total),
     })),
     recentes: recentes.rows.map((linha) => notaDaLinha(linha, false)),
+  };
+}
+
+export async function relatorio(db, filtros = {}, empresaId = null) {
+  const where = montarWhere(filtros, empresaId);
+
+  const total = await db.consultar(
+    `SELECT COUNT(*) AS qtd,
+            COALESCE(SUM(valor_total),0) AS total,
+            COALESCE(SUM(tributos_total),0) AS tributos,
+            COALESCE(AVG(valor_total),0) AS media
+     FROM notafacil_notas ${where.sql}`,
+    where.params
+  );
+
+  const pendentes = await db.consultar(
+    `SELECT COUNT(*) AS qtd FROM notafacil_notas ${where.sql ? where.sql + ' AND' : 'WHERE'} conferida = FALSE`,
+    where.params
+  );
+
+  const porMes = await db.consultar(
+    `SELECT substr(data_emissao,1,7) AS chave, COUNT(*) AS qtd, COALESCE(SUM(valor_total),0) AS total
+     FROM notafacil_notas ${where.sql}
+     GROUP BY chave ORDER BY chave`,
+    where.params
+  );
+
+  const porCategoria = await db.consultar(
+    `SELECT COALESCE(NULLIF(categoria,''),'Outros') AS chave, COUNT(*) AS qtd, COALESCE(SUM(valor_total),0) AS total
+     FROM notafacil_notas ${where.sql}
+     GROUP BY chave ORDER BY total DESC`,
+    where.params
+  );
+
+  const porTipo = await db.consultar(
+    `SELECT COALESCE(NULLIF(tipo_documento,''),'Outro') AS chave, COUNT(*) AS qtd, COALESCE(SUM(valor_total),0) AS total
+     FROM notafacil_notas ${where.sql}
+     GROUP BY chave ORDER BY total DESC`,
+    where.params
+  );
+
+  const t = total.rows[0] || {};
+  return {
+    total: {
+      qtd: numero(t.qtd),
+      total: numero(t.total),
+      tributos: numero(t.tributos),
+      media: numero(t.media),
+      pendentes: numero(pendentes.rows[0]?.qtd),
+    },
+    porMes: porMes.rows.map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
+    porCategoria: porCategoria.rows.map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
+    porTipo: porTipo.rows.map((r) => ({ chave: r.chave, qtd: numero(r.qtd), total: numero(r.total) })),
   };
 }
 

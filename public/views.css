@@ -1168,3 +1168,23 @@
   }
 }
 
+
+/* Relatorios --------------------------------------------------------------- */
+.filtros-rel { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; }
+.filtros-rel .campo { margin: 0; }
+.filtros-rel label { font-size: 0.78rem; }
+.filtros-rel input, .filtros-rel select { width: 100%; padding: 9px 10px; border: 1px solid var(--linha-forte); border-radius: 10px; font: inherit; background: var(--superficie); color: var(--tinta); }
+.filtros-rel .campo-acao { display: flex; gap: 8px; }
+.rel-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 16px 0; }
+.rel-stats .stat { background: var(--superficie); border: 1px solid var(--linha); border-radius: 14px; padding: 16px; }
+.rel-stats .stat-label { display: block; font-size: 0.78rem; color: var(--fraco); margin-bottom: 6px; }
+.rel-stats .stat strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.rel-graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.rel-graficos .card h2 { font-size: 1rem; margin-bottom: 12px; }
+.grafico { display: flex; flex-direction: column; gap: 8px; }
+.grafico-linha { display: grid; grid-template-columns: minmax(90px, 1.2fr) 2fr auto; gap: 10px; align-items: center; }
+.grafico-rotulo { font-size: 0.82rem; color: var(--tinta-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grafico-track { background: var(--fundo-2); border-radius: 999px; height: 10px; overflow: hidden; }
+.grafico-barra { display: block; height: 100%; background: var(--linha-forte); border-radius: 999px; }
+.grafico-linha.atual .grafico-barra { background: var(--acento); }
+.grafico-valor { font-size: 0.82rem; font-variant-numeric: tabular-nums; color: var(--tinta-2); text-align: right; white-space: nowrap; }

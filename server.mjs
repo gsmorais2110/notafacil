@@ -18,6 +18,7 @@ import {
   listarNotas,
   todasNotas,
   estatisticas,
+  relatorio,
   lerConfig,
   gravarConfig,
   apagarConfig,
@@ -254,6 +255,9 @@ function filtrosDaUrl(url) {
     mes: url.searchParams.get('mes') || '',
     categoria: url.searchParams.get('categoria') || '',
     status: url.searchParams.get('status') || '',
+    tipo: url.searchParams.get('tipo') || '',
+    de: url.searchParams.get('de') || '',
+    ate: url.searchParams.get('ate') || '',
   };
 }
 
@@ -587,6 +591,11 @@ async function rotear(req, res) {
 
   // escopo por empresa: admin (null) vê tudo; empresa só o que é dela
   const escopo = req.escopo ?? null;
+
+  if (caminho === '/api/relatorios' && metodo === 'GET') {
+    responderJson(res, 200, await relatorio(db, filtrosDaUrl(url), escopo));
+    return;
+  }
 
   if (caminho === '/api/estatisticas' && metodo === 'GET') {
     responderJson(res, 200, await estatisticas(db, new Date(), escopo));
