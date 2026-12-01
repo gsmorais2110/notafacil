@@ -7,6 +7,8 @@ services:
     buildCommand: npm install --omit=dev
     startCommand: node server.mjs
     healthCheckPath: /
+    domains:
+      - notafacil.havanasalgados.com.br
     envVars:
       - key: NODE_ENV
         value: production
