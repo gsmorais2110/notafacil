@@ -638,6 +638,43 @@ export async function listarEmpresas(db) {
   return rows.map(empresaPublica);
 }
 
+export async function atualizarEmpresa(db, id, dados) {
+  const atual = await obterEmpresa(db, id);
+  if (!atual) return null;
+  const nome = dados?.nome !== undefined ? String(dados.nome).trim().slice(0, 160) : atual.nome;
+  const email = dados?.email !== undefined ? String(dados.email).trim().toLowerCase().slice(0, 200) : atual.email;
+  const cnpj = dados?.cnpj !== undefined ? String(dados.cnpj).replace(/\D/g, '').slice(0, 20) : atual.cnpj;
+  const ativo = dados?.ativo !== undefined ? Boolean(dados.ativo) : atual.ativo;
+  if (email && !EMAIL_RE.test(email)) throw new Error('E-mail inválido.');
+  const agora = agoraISO();
+  try {
+    const { rows } = await db.consultar(
+      `UPDATE notafacil_empresas SET nome=$1, email=$2, cnpj=$3, ativo=$4, atualizado_em=$5 WHERE id=$6 RETURNING *`,
+      [nome, email, cnpj, ativo, agora, id]
+    );
+    return empresaPublica(rows[0]);
+  } catch (erro) {
+    if (erro?.code === '23505') throw new Error('Já existe uma empresa com este e-mail.');
+    throw erro;
+  }
+}
+
+export async function definirEmpresaSenha(db, id, senha) {
+  const texto = String(senha ?? '');
+  if (texto.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+  if (texto.length > 200) throw new Error('A senha é muito longa.');
+  const { rowCount } = await db.consultar(
+    'UPDATE notafacil_empresas SET senha=$1, atualizado_em=$2 WHERE id=$3',
+    [hashSenhaPg(texto), agoraISO(), id]
+  );
+  return Boolean(rowCount);
+}
+
+export async function excluirEmpresa(db, id) {
+  const { rowCount } = await db.consultar('DELETE FROM notafacil_empresas WHERE id = $1', [id]);
+  return Boolean(rowCount);
+}
+
 export async function fotoPermitida(db, nome, empresaId = null) {
   const { rows } = await db.consultar(
     `SELECT empresa_id FROM notafacil_notas WHERE foto_arquivo = $1 OR thumb_arquivo = $1 LIMIT 1`,

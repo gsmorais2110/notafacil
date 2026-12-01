@@ -25,6 +25,9 @@ import {
   conferirEmpresa,
   obterEmpresa,
   listarEmpresas,
+  atualizarEmpresa,
+  definirEmpresaSenha,
+  excluirEmpresa,
   fotoPermitida,
 } from './src/db.mjs';
 import { normalizarNota, normalizarBusca } from './src/normalizar.mjs';
@@ -404,6 +407,68 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
     const { token, maxAge } = await criarToken(db, { role: 'empresa', id: empresa.id });
     res.setHeader('Set-Cookie', cookieSessao(token, maxAge, seguro));
     responderJson(res, 200, { ok: true, empresa });
+    return true;
+  }
+
+  // ---- Administração de empresas (só admin) ----
+  if (caminho === '/api/empresas' && metodo === 'GET') {
+    if (!req.admin) throw new HttpError(403, 'Apenas o administrador.');
+    responderJson(res, 200, { empresas: await listarEmpresas(db) });
+    return true;
+  }
+
+  if (caminho === '/api/empresas' && metodo === 'POST') {
+    if (!req.admin) throw new HttpError(403, 'Apenas o administrador.');
+    const body = await lerJson(req, 16 * 1024);
+    try {
+      const empresa = await criarEmpresa(db, body);
+      responderJson(res, 201, { ok: true, empresa });
+    } catch (erro) {
+      throw new HttpError(400, erro.message);
+    }
+    return true;
+  }
+
+  const empresaMatch = caminho.match(/^\/api\/empresas\/(\d+)$/);
+  if (empresaMatch) {
+    if (!req.admin) throw new HttpError(403, 'Apenas o administrador.');
+    const id = Number(empresaMatch[1]);
+    if (metodo === 'PATCH') {
+      const body = await lerJson(req, 16 * 1024);
+      try {
+        const empresa = await atualizarEmpresa(db, id, body);
+        if (!empresa) throw new HttpError(404, 'Empresa não encontrada.');
+        responderJson(res, 200, { ok: true, empresa });
+      } catch (erro) {
+        if (erro instanceof HttpError) throw erro;
+        throw new HttpError(400, erro.message);
+      }
+      return true;
+    }
+  }
+
+  const empresaSenhaMatch = caminho.match(/^\/api\/empresas\/(\d+)\/senha$/);
+  if (empresaSenhaMatch && metodo === 'POST') {
+    if (!req.admin) throw new HttpError(403, 'Apenas o administrador.');
+    const id = Number(empresaSenhaMatch[1]);
+    const body = await lerJson(req, 16 * 1024);
+    try {
+      const ok = await definirEmpresaSenha(db, id, body.senha);
+      if (!ok) throw new HttpError(404, 'Empresa não encontrada.');
+      responderJson(res, 200, { ok: true });
+    } catch (erro) {
+      if (erro instanceof HttpError) throw erro;
+      throw new HttpError(400, erro.message);
+    }
+    return true;
+  }
+
+  if (empresaMatch && metodo === 'DELETE') {
+    if (!req.admin) throw new HttpError(403, 'Apenas o administrador.');
+    const id = Number(empresaMatch[1]);
+    const removida = await excluirEmpresa(db, id);
+    if (!removida) throw new HttpError(404, 'Empresa não encontrada.');
+    responderJson(res, 200, { ok: true });
     return true;
   }
 

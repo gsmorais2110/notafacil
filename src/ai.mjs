@@ -287,7 +287,7 @@ export async function extrairNota(cfg, dataUrl) {
         content: [
           {
             type: 'text',
-            text: 'Extraia os dados desta nota. Responda apenas com o JSON no formato pedido.',
+            text: 'Extraia os dados desta nota. Responda apenas com o JSON no formato pedido. SEMPRE classifique "tipo_documento" (NFC-e, NF-e, Cupom fiscal, Recibo ou Outro; nunca null) e "categoria" (uma de: Mercadorias, Alimentação, Bebidas, Limpeza, Embalagens, Insumos, Equipamentos, Serviços, Transporte, Outros; escolha a mais adequada, nunca null).',
           },
           { type: 'image_url', image_url: { url: dataUrl } },
         ],

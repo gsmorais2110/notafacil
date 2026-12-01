@@ -7,6 +7,69 @@ export function limparTexto(valor, max = 500) {
   return String(valor).replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+// Categorias válidas. A IA classifica automaticamente; qualquer valor fora da lista vira "Outros".
+export const CATEGORIAS = [
+  'Mercadorias',
+  'Alimentação',
+  'Bebidas',
+  'Limpeza',
+  'Embalagens',
+  'Insumos',
+  'Equipamentos',
+  'Serviços',
+  'Transporte',
+  'Outros',
+];
+
+// Tipos de documento válidos.
+export const TIPOS_DOCUMENTO = ['NFC-e', 'NF-e', 'Cupom fiscal', 'Recibo', 'Outro'];
+
+function semAcento(s) {
+  return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+export function normalizarCategoria(valor) {
+  const bruto = limparTexto(valor, 60);
+  if (!bruto) return 'Outros';
+  const alvo = semAcento(bruto);
+  // casamento exato (ignorando acento/caixa)
+  const exata = CATEGORIAS.find((c) => semAcento(c) === alvo);
+  if (exata) return exata;
+  // sinônimos comuns
+  const mapa = {
+    alimento: 'Alimentação', alimentos: 'Alimentação', comida: 'Alimentação', mercearia: 'Alimentação', padaria: 'Alimentação', frutas: 'Alimentação', carnes: 'Alimentação', hortifruti: 'Alimentação',
+    bebida: 'Bebidas', bebidas: 'Bebidas',
+    limpeza: 'Limpeza', higiene: 'Limpeza',
+    embalagem: 'Embalagens', embalagens: 'Embalagens',
+    insumo: 'Insumos', insumos: 'Insumos', materia: 'Insumos', materias: 'Insumos',
+    equipamento: 'Equipamentos', equipamentos: 'Equipamentos', ferramentas: 'Equipamentos', eletronicos: 'Equipamentos',
+    servico: 'Serviços', servicos: 'Serviços', servico_geral: 'Serviços',
+    transporte: 'Transporte', frete: 'Transporte', combustivel: 'Transporte', combustiveis: 'Transporte',
+    mercadoria: 'Mercadorias', mercadorias: 'Mercadorias', produtos: 'Mercadorias', produto: 'Mercadorias',
+  };
+  // chave normalizada (sem acento, espaços->_)
+  const chave = alvo.replace(/[\s\-]+/g, '_');
+  if (mapa[chave]) return mapa[chave];
+  // contém palavra-chave
+  for (const c of CATEGORIAS) {
+    if (alvo.includes(semAcento(c))) return c;
+  }
+  return 'Outros';
+}
+
+export function normalizarTipoDocumento(valor) {
+  const bruto = limparTexto(valor, 40);
+  if (!bruto) return 'Outro';
+  const alvo = semAcento(bruto);
+  const exata = TIPOS_DOCUMENTO.find((t) => semAcento(t) === alvo);
+  if (exata) return exata;
+  if (alvo.includes('nfc') || alvo.includes('nfce') || alvo === 'cupom' || alvo.includes('cupom nfce')) return 'NFC-e';
+  if (alvo.includes('nfe') || alvo.includes('nf-e') || alvo.includes('danfe') || alvo.includes('nota fiscal eletronica')) return 'NF-e';
+  if (alvo.includes('cupom')) return 'Cupom fiscal';
+  if (alvo.includes('recibo') || alvo.includes('receipt')) return 'Recibo';
+  return 'Outro';
+}
+
 export function numero(valor, padrao = 0) {
   if (typeof valor === 'number') {
     return Number.isFinite(valor) ? Math.round(valor * 100) / 100 : padrao;
@@ -158,7 +221,7 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     conferidaBruta === 'true';
 
   return {
-    tipo_documento: limparTexto(e.tipo_documento ?? e.tipo, 40),
+    tipo_documento: normalizarTipoDocumento(e.tipo_documento ?? e.tipo),
     emitente_nome: limparTexto(e.emitente_nome ?? emitente.nome, 200),
     emitente_cnpj: limparTexto(
       e.emitente_cnpj ?? emitente.cnpj ?? emitente.cpf ?? emitente.documento,
@@ -170,7 +233,7 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     data_emissao: data,
     valor_total: valorTotal,
     forma_pagamento: limparTexto(e.forma_pagamento ?? e.pagamento, 60),
-    categoria: limparTexto(e.categoria, 60),
+    categoria: normalizarCategoria(e.categoria),
     observacoes: limparTexto(e.observacoes ?? e.observacao, 2000),
     itens,
     tributos,
