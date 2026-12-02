@@ -11,8 +11,8 @@ import { SefazNaoConfigurado } from './nfe-sefaz.mjs';
 
 export function configProvedor(cfg = {}) {
   return {
-    baseUrl: String(process.env.NFE_PROVIDER_BASE_URL || '').replace(/\/+$/, ''),
-    apiKey: String(process.env.NFE_PROVIDER_API_KEY || ''),
+    baseUrl: String(cfg.providerBaseUrl || process.env.NFE_PROVIDER_BASE_URL || '').replace(/\/+$/, ''),
+    apiKey: String(cfg.providerApiKey || process.env.NFE_PROVIDER_API_KEY || ''),
     prefixoCnpj: process.env.NFE_PROVIDER_PREFIX || '',
     provedor: cfg.provedor || process.env.NFE_PROVEDOR || '',
   };

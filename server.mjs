@@ -39,6 +39,7 @@ import {
   criarContaDaNotaIA,
   obterNfeConfig,
   gravarNfeConfig,
+  nfePublica,
   criarContaDaNFeXml,
 } from './src/db.mjs';
 import { configSefaz, consultarDFe, SefazNaoConfigurado } from './src/nfe-sefaz.mjs';
@@ -741,7 +742,7 @@ async function rotear(req, res) {
     const alvo = req.escopo ?? (Number(url.searchParams.get('empresa_id') || 0) || null);
     if (req.admin && !alvo) { responderJson(res, 200, { config: null, ativo: false, aviso: 'selecione uma empresa' }); return; }
     if (!req.admin && alvo !== req.escopo) throw new HttpError(403, 'Sem acesso a esta empresa.');
-    const cfg = alvo ? await obterNfeConfig(db, alvo) : null;
+    const cfg = alvo ? nfePublica(await obterNfeConfig(db, alvo)) : null;
     responderJson(res, 200, { config: cfg, ativo: Boolean(cfg?.ativo) });
     return;
   }
@@ -754,7 +755,7 @@ async function rotear(req, res) {
     const empresa = await obterEmpresa(db, alvo);
     if (!empresa) throw new HttpError(404, 'Empresa não encontrada.');
     const cfg = await gravarNfeConfig(db, alvo, { ...body, cnpj: body.cnpj || empresa.cnpj });
-    responderJson(res, 200, { ok: true, config: cfg });
+    responderJson(res, 200, { ok: true, config: nfePublica(cfg) });
     return;
   }
 

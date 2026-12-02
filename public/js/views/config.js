@@ -179,6 +179,7 @@ ${estado.admin ? `<section class="card config-secao">
   // Administração de empresas (só admin)
   if (estado.admin) {
     await renderEmpresasAdmin(main);
+    await renderSefazAdmin(main);
   }
 
   const inputBase = main.querySelector('[data-base]');
@@ -406,3 +407,143 @@ async function renderEmpresasAdmin(main) {
   await recarregar();
 }
 
+
+
+// ================= SEFAZ / NFe (admin) =================
+async function renderSefazAdmin(main) {
+  let sec = main.querySelector('[data-sefaz-admin]');
+  if (!sec) {
+    sec = document.createElement('section');
+    sec.className = 'card config-secao';
+    sec.setAttribute('data-sefaz-admin', '');
+    const alvo = main.querySelector('.pagina') || main;
+    alvo.appendChild(sec);
+  }
+
+  let empresas = [];
+  try { empresas = (await api('/api/empresas')).empresas || []; } catch { empresas = []; }
+  const empresaId = Number(sec.dataset.sefazEmpresa || (empresas[0]?.id ?? 0)) || 0;
+
+  let cfg = null;
+  if (empresaId) {
+    try { cfg = (await api('/api/sefaz/config?empresa_id=' + empresaId)).config; } catch { cfg = null; }
+  }
+
+  const v = (x) => esc(x ?? '');
+  const sel = (a, b) => (a === b ? 'selected' : '');
+
+  const opcoesEmpresa = empresas
+    .map((e) => `<option value="${e.id}" ${e.id === empresaId ? 'selected' : ''}>${v(e.nome)}</option>`)
+    .join('');
+
+  sec.innerHTML = `
+    <div class="config-cabecalho">
+      <span class="icone-caixa">${icon('recibo', 20)}</span>
+      <div>
+        <h2>SEFAZ / NFe — notas e contas emitidas para o CNPJ</h2>
+        <p>Integração com a SEFAZ (NFeDistribuicaoDFe) para puxar notas e contas emitidas para o CNPJ da empresa.</p>
+      </div>
+    </div>
+
+    <div class="aviso" role="note">
+      <strong>Status honesto:</strong> o esqueleto está implementado e <em>o XML de NF-e já vira conta</em>
+      (<code>POST /api/sefaz/xml</code>), mas <strong>a conversa direta com a SEFAZ não está ativa/validada</strong>:
+      sem certificado + convênio + provedor, <code>POST /api/sefaz/sincronizar</code> responde <code>501 sefaz_nao_configurado</code>.
+      Falar direto com a SEFAZ ainda exige <strong>assinatura XML-DSig + dispatcher TLS + gunzip docZip + NSU + manifestação</strong>;
+      o caminho recomendado é um <strong>provedor de NFe</strong>. Nada está ligado por padrão.
+    </div>
+
+    ${empresas.length === 0
+      ? '<p class="campo-dica">Cadastre uma empresa para configurar a SEFAZ.</p>'
+      : `
+    <div class="form-grade">
+      <div class="campo" style="grid-column:1/-1">
+        <label>Empresa</label>
+        <select data-sefaz-empresa>${opcoesEmpresa}</select>
+      </div>
+      <div class="campo"><label>CNPJ</label><input data-sefaz-cnpj inputmode="numeric" value="${v(cfg?.cnpj || '')}" placeholder="CNPJ da empresa" /></div>
+      <div class="campo"><label>UF</label><input data-sefaz-uf value="${v(cfg?.uf || 'AN')}" maxlength="2" placeholder="SC / AN" /></div>
+      <div class="campo"><label>Ambiente</label>
+        <select data-sefaz-ambiente>
+          <option value="off" ${sel(cfg?.ambiente || 'off', 'off')}>Desligado (off)</option>
+          <option value="homologacao" ${sel(cfg?.ambiente, 'homologacao')}>Homologação (tpAmb=2)</option>
+          <option value="producao" ${sel(cfg?.ambiente, 'producao')}>Produção (tpAmb=1)</option>
+        </select>
+      </div>
+      <div class="campo"><label>Provedor de NFe (opcional)</label><input data-sefaz-provedor value="${v(cfg?.provedor || '')}" placeholder="nuvemfiscal / enotas / focusnfe…" /></div>
+      <div class="campo"><label>Provider base URL</label><input data-sefaz-provider-url value="${v(cfg?.provider_base_url || '')}" placeholder="https://api.provedor..." /></div>
+      <div class="campo"><label>Provider API key</label><input data-sefaz-provider-key type="password" value="" placeholder="${cfg?.has_api_key ? '•••• (já salva; deixe vazio para manter)' : 'chave do provedor'}" autocomplete="off" /></div>
+      <div class="campo"><label>Certificado (.pfx/.p12 ou chave) — caminho/referência</label><input data-sefaz-cert value="${v(cfg?.cert_referencia || '')}" placeholder="/secrets/empresa2.pfx (fora do repo)" /></div>
+      <div class="campo"><label>Certificado chave (.key)</label><input data-sefaz-cert-key value="${v(cfg?.cert_key_path || '')}" /></div>
+      <div class="campo"><label>Certificado .cer/.crt</label><input data-sefaz-cert-cer value="${v(cfg?.cert_cer_path || '')}" /></div>
+      <div class="campo"><label>Env da senha do certificado</label><input data-sefaz-cert-senha-env value="${v(cfg?.cert_senha_env || 'NFE_CERT_SENHA')}" /></div>
+      <div class="campo" style="grid-column:1/-1">
+        <label><input type="checkbox" data-sefaz-ativo ${cfg?.ativo ? 'checked' : ''} /> Ativar integração</label>
+        <span class="campo-dica">Não salva a senha do certificado nem a chave privada no banco. A senha fica numa variável de ambiente no servidor.</span>
+      </div>
+    </div>
+    <div class="config-acoes">
+      <button class="btn btn-primario" type="button" data-sefaz-salvar>${icon('check', 18)} Salvar</button>
+      <button class="btn btn-secundario" type="button" data-sefaz-testar>${icon('raio', 18)} Testar conexão</button>
+    </div>
+    <p class="campo-dica" data-sefaz-status></p>`}
+
+    <details class="sefaz-requisitos">
+      <summary>O que é preciso para integrar (informações)</summary>
+      <ul>
+        <li><strong>CNPJ</strong> ativo da empresa (raiz 8 + filial) + situação regular na Receita.</li>
+        <li><strong>Certificado digital ICP-Brasil e-CNPJ A1</strong> (<code>.pfx/.p12</code> + senha) <strong>ou A3</strong> (hardware; não roda no Render sem serviço local); com chave privada.</li>
+        <li><strong>Convênio com a SEFAZ estadual</strong> + ambiente <strong>homologação</strong> (tpAmb=2) antes de produção.</li>
+        <li>Notas <strong>emitidas para o CNPJ</strong>: <code>NFeDistribuicaoDFe</code> (ambiente nacional <code>AN</code>), paginando por <strong>NSU</strong>, baixando XML, + <strong>manifestação do destinatário</strong>.</li>
+        <li>Notas <strong>emitidas por você</strong>: <code>NFeConsultaProtocolo</code> (chave de acesso) ou seu sistema de emissão.</li>
+        <li><strong>Provedor de NFe</strong> (recomendado): URL + API key; ele cuida certificado/convênio/assinatura.</li>
+        <li><strong>Segredos no servidor/cofre</strong>, nunca no repo; senha do certificado por variável de ambiente; chave privada não é salva no banco.</li>
+      </ul>
+      <p class="campo-dica"><strong>Variáveis de ambiente no servidor (Render):</strong><br />
+        <code>NFE_SEFAZ_MODO</code> off|homologacao|producao · <code>NFE_SEFAZ_ATIVO</code> · <code>NFE_SEFAZ_UF</code> ·
+        <code>NFE_CERT_PFX_PATH</code> + <code>NFE_CERT_SENHA</code> (env) · <code>NFE_CERT_KEY_PATH</code> + <code>NFE_CERT_CER_PATH</code> ·
+        <code>NFE_PROVEDOR</code> · <code>NFE_PROVIDER_BASE_URL</code> · <code>NFE_PROVIDER_API_KEY</code> · <code>NFE_PROVIDER_PREFIX</code></p>
+      <p class="campo-dica"><strong>Rotas:</strong> <code>GET/PUT /api/sefaz/config</code> · <code>POST /api/sefaz/xml</code> (XML→conta) · <code>POST /api/sefaz/sincronizar</code>.</p>
+      <p class="campo-dica"><strong>Multi-tenant:</strong> cada empresa tem sua config + CNPJ + convênio + NSU, isolada.</p>
+    </details>`;
+
+  sec.querySelector('[data-sefaz-empresa]')?.addEventListener('change', (e) => {
+    sec.dataset.sefazEmpresa = e.target.value;
+    renderSefazAdmin(main);
+  });
+
+  sec.querySelector('[data-sefaz-salvar]')?.addEventListener('click', async () => {
+    const id = Number(sec.querySelector('[data-sefaz-empresa]')?.value || empresaId);
+    const body = {
+      empresa_id: id,
+      cnpj: sec.querySelector('[data-sefaz-cnpj]')?.value || '',
+      uf: sec.querySelector('[data-sefaz-uf]')?.value || 'AN',
+      ambiente: sec.querySelector('[data-sefaz-ambiente]')?.value || 'off',
+      provedor: sec.querySelector('[data-sefaz-provedor]')?.value || '',
+      provider_base_url: sec.querySelector('[data-sefaz-provider-url]')?.value || '',
+      cert_referencia: sec.querySelector('[data-sefaz-cert]')?.value || '',
+      cert_key_path: sec.querySelector('[data-sefaz-cert-key]')?.value || '',
+      cert_cer_path: sec.querySelector('[data-sefaz-cert-cer]')?.value || '',
+      cert_senha_env: sec.querySelector('[data-sefaz-cert-senha-env]')?.value || 'NFE_CERT_SENHA',
+      ativo: !!sec.querySelector('[data-sefaz-ativo]')?.checked,
+    };
+    const key = sec.querySelector('[data-sefaz-provider-key]')?.value || '';
+    if (key) body.provider_api_key = key;
+    try {
+      await api('/api/sefaz/config', { method: 'PUT', body: JSON.stringify(body) });
+      toast('Configuração SEFAZ salva.');
+      await renderSefazAdmin(main);
+    } catch (e) { toast(e.message, 'erro'); }
+  });
+
+  sec.querySelector('[data-sefaz-testar]')?.addEventListener('click', async () => {
+    const status = sec.querySelector('[data-sefaz-status]');
+    if (status) status.textContent = 'Testando…';
+    try {
+      const r = await api('/api/sefaz/sincronizar', { method: 'POST' });
+      if (status) status.textContent = 'OK: ' + JSON.stringify(r).slice(0, 200);
+    } catch (e) {
+      if (status) status.textContent = 'Não conectado: ' + e.message;
+    }
+  });
+}

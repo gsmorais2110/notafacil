@@ -174,10 +174,18 @@ const MIGRACOES = `
     provedor TEXT NOT NULL DEFAULT '',
     ativo BOOLEAN NOT NULL DEFAULT FALSE,
     cert_referencia TEXT NOT NULL DEFAULT '',
+    cert_key_path TEXT NOT NULL DEFAULT '',
+    cert_cer_path TEXT NOT NULL DEFAULT '',
     cert_senha_env TEXT NOT NULL DEFAULT 'NFE_CERT_SENHA',
+    provider_base_url TEXT NOT NULL DEFAULT '',
+    provider_api_key TEXT NOT NULL DEFAULT '',
     nsu TEXT NOT NULL DEFAULT '0',
     atualizado_em TEXT NOT NULL DEFAULT ''
   );
+  ALTER TABLE notafacil_nfe_config ADD COLUMN IF NOT EXISTS cert_key_path TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_nfe_config ADD COLUMN IF NOT EXISTS cert_cer_path TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_nfe_config ADD COLUMN IF NOT EXISTS provider_base_url TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_nfe_config ADD COLUMN IF NOT EXISTS provider_api_key TEXT NOT NULL DEFAULT '';
 `;
 
 export function stringConexao() {
@@ -1104,13 +1112,23 @@ export async function gravarNfeConfig(db, empresaId, dados = {}) {
   const ambiente = ambientes.includes(String(dados.ambiente || '').toLowerCase())
     ? String(dados.ambiente).toLowerCase()
     : 'off';
+  // provider_api_key: vazio mantem o que ja existe (nao limpa sem querer)
+  const chaveExistente = (await obterNfeConfig(db, empresaId))?.provider_api_key || '';
+  const chaveNova = dados.provider_api_key === '' || dados.provider_api_key === null || dados.provider_api_key === undefined
+    ? chaveExistente
+    : String(dados.provider_api_key).slice(0, 500);
+  const limparChave = dados.clear_provider_key === true;
+
   const { rows } = await db.consultar(
     `INSERT INTO notafacil_nfe_config
-      (empresa_id, cnpj, uf, ambiente, provedor, ativo, cert_referencia, cert_senha_env, nsu, atualizado_em)
-     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,COALESCE((SELECT nsu FROM notafacil_nfe_config WHERE empresa_id=\$1),'0'),\$9)
+      (empresa_id, cnpj, uf, ambiente, provedor, ativo, cert_referencia, cert_key_path, cert_cer_path,
+       cert_senha_env, provider_base_url, provider_api_key, nsu, atualizado_em)
+     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,COALESCE((SELECT nsu FROM notafacil_nfe_config WHERE empresa_id=\$1),'0'),\$13)
      ON CONFLICT (empresa_id) DO UPDATE SET
        cnpj=EXCLUDED.cnpj, uf=EXCLUDED.uf, ambiente=EXCLUDED.ambiente, provedor=EXCLUDED.provedor,
-       ativo=EXCLUDED.ativo, cert_referencia=EXCLUDED.cert_referencia, cert_senha_env=EXCLUDED.cert_senha_env,
+       ativo=EXCLUDED.ativo, cert_referencia=EXCLUDED.cert_referencia, cert_key_path=EXCLUDED.cert_key_path,
+       cert_cer_path=EXCLUDED.cert_cer_path, cert_senha_env=EXCLUDED.cert_senha_env,
+       provider_base_url=EXCLUDED.provider_base_url, provider_api_key=EXCLUDED.provider_api_key,
        atualizado_em=EXCLUDED.atualizado_em
      RETURNING *`,
     [
@@ -1121,11 +1139,22 @@ export async function gravarNfeConfig(db, empresaId, dados = {}) {
       String(dados.provedor || '').slice(0, 40),
       Boolean(dados.ativo),
       String(dados.cert_referencia || '').slice(0, 400),
+      String(dados.cert_key_path || '').slice(0, 400),
+      String(dados.cert_cer_path || '').slice(0, 400),
       String(dados.cert_senha_env || 'NFE_CERT_SENHA').slice(0, 100),
+      String(dados.provider_base_url || '').slice(0, 400),
+      limparChave ? '' : chaveNova,
       agoraISO(),
     ]
   );
-  return rows[0];
+  return nfePublica(rows[0]);
+}
+
+// Nunca expor segredos. provider_api_key so vira has_api_key.
+export function nfePublica(linha) {
+  if (!linha) return null;
+  const { provider_api_key, ...resto } = linha;
+  return { ...resto, has_api_key: Boolean(provider_api_key) };
 }
 
 export async function atualizarNfeNsu(db, empresaId, nsu) {

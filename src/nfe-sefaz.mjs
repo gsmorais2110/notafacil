@@ -58,12 +58,14 @@ export function configSefaz(empresa = {}) {
     cnpj: String(cfg.cnpj || empresa.cnpj || '').replace(/\D/g, ''),
     // certificado: caminho/referencia + senha. NUNCA versionar. Aqui so
     // referencia; a chave privada fica em disco/cofre e nao no banco.
-    certPfx: cfg.cert_pfx_path || env.NFE_CERT_PFX_PATH || '',
+    certPfx: cfg.cert_pfx_path || cfg.cert_referencia || env.NFE_CERT_PFX_PATH || '',
     certKey: cfg.cert_key_path || env.NFE_CERT_KEY_PATH || '',
     certCer: cfg.cert_cer_path || env.NFE_CERT_CER_PATH || '',
     certSenhaEnv: cfg.cert_senha_env || env.NFE_CERT_SENHA_ENV || 'NFE_CERT_SENHA',
     // provedor de NFe (caminho simples, recomendado) vs SEFAZ direto
     provedor: String(cfg.provedor || env.NFE_PROVEDOR || '').toLowerCase(), // 'nuvemfiscal','enotas','focusnfe',...
+    providerBaseUrl: cfg.provider_base_url || env.NFE_PROVIDER_BASE_URL || '',
+    providerApiKey: cfg.provider_api_key || env.NFE_PROVIDER_API_KEY || '',
   };
 }
 
@@ -75,7 +77,13 @@ export function endpointDistribuicaoDFe(cfg) {
 function exigirConfigurado(cfg) {
   if (!cfg.ativo) throw new SefazNaoConfigurado('Integracao SEFAZ desativada (NFE_SEFAZ_MODO=off).');
   if (!cfg.cnpj || cfg.cnpj.length !== 14) throw new SefazNaoConfigurado('CNPJ da empresa invalido para SEFAZ.');
-  const usaProvedor = Boolean(cfg.provedor);
+  const usaProvedor = Boolean(cfg.provedor || cfg.providerBaseUrl || process.env.NFE_PROVEDOR);
+  if (usaProvedor && !(cfg.providerBaseUrl || process.env.NFE_PROVIDER_BASE_URL)) {
+    throw new SefazNaoConfigurado('Provedor de NFe sem URL (provider_base_url / NFE_PROVIDER_BASE_URL).');
+  }
+  if (usaProvedor && !(cfg.providerApiKey || process.env.NFE_PROVIDER_API_KEY)) {
+    throw new SefazNaoConfigurado('Provedor de NFe sem API key (provider_api_key / NFE_PROVIDER_API_KEY).');
+  }
   if (!usaProvedor && !cfg.certPfx && !cfg.certKey) {
     throw new SefazNaoConfigurado('Sem certificado digital e-CNPJ (A1 .pfx + senha, ou A3) e sem provedor de NFe.');
   }
@@ -122,7 +130,7 @@ export async function consultarDFe(cfg, { nsu = '0', tipo = 'distNSU', fetchImpl
   exigirConfigurado(cfg);
 
   // Caminho recomendado: provedor de NFe. Ver src/nfe-provider.mjs.
-  if (cfg.provedor) {
+  if (cfg.provedor || cfg.providerBaseUrl) {
     const { consultarProvedor } = await import('./nfe-provider.mjs');
     return consultarProvedor(cfg, { nsu });
   }
