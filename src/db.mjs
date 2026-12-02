@@ -164,28 +164,6 @@ const MIGRACOES = `
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS destinatario_cnpj TEXT NOT NULL DEFAULT '';
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS destinatario_nome TEXT NOT NULL DEFAULT '';
 
-  -- Config SEFAZ por empresa (multi-tenant). NAO guarda chave privada;
-  -- cert_referencia aponta para disco/cofre. Segredos nao vao para o repo.
-  CREATE TABLE IF NOT EXISTS notafacil_nfe_config (
-    empresa_id INTEGER PRIMARY KEY,
-    cnpj TEXT NOT NULL DEFAULT '',
-    uf TEXT NOT NULL DEFAULT 'AN',
-    ambiente TEXT NOT NULL DEFAULT 'off',
-    provedor TEXT NOT NULL DEFAULT '',
-    ativo BOOLEAN NOT NULL DEFAULT FALSE,
-    cert_referencia TEXT NOT NULL DEFAULT '',
-    cert_key_path TEXT NOT NULL DEFAULT '',
-    cert_cer_path TEXT NOT NULL DEFAULT '',
-    cert_senha_env TEXT NOT NULL DEFAULT 'NFE_CERT_SENHA',
-    provider_base_url TEXT NOT NULL DEFAULT '',
-    provider_api_key TEXT NOT NULL DEFAULT '',
-    nsu TEXT NOT NULL DEFAULT '0',
-    atualizado_em TEXT NOT NULL DEFAULT ''
-  );
-  ALTER TABLE notafacil_nfe_config ADD COLUMN IF NOT EXISTS cert_key_path TEXT NOT NULL DEFAULT '';
-  ALTER TABLE notafacil_nfe_config ADD COLUMN IF NOT EXISTS cert_cer_path TEXT NOT NULL DEFAULT '';
-  ALTER TABLE notafacil_nfe_config ADD COLUMN IF NOT EXISTS provider_base_url TEXT NOT NULL DEFAULT '';
-  ALTER TABLE notafacil_nfe_config ADD COLUMN IF NOT EXISTS provider_api_key TEXT NOT NULL DEFAULT '';
 `;
 
 export function stringConexao() {
@@ -807,7 +785,6 @@ export async function excluirEmpresa(db, id) {
   );
   await db.consultar('DELETE FROM notafacil_notas WHERE empresa_id = $1', [id]);
   await db.consultar('DELETE FROM notafacil_contas WHERE empresa_id = $1', [id]);
-  await db.consultar('DELETE FROM notafacil_nfe_config WHERE empresa_id = $1', [id]);
   const { rowCount } = await db.consultar('DELETE FROM notafacil_empresas WHERE id = $1', [id]);
   return { removida: Boolean(rowCount), arquivos: rows };
 }
@@ -1099,109 +1076,3 @@ export async function criarContaDaNotaIA(db, nota, empresaId = null, cnpj = '') 
 }
 
 
-// ---------- SEFAZ / NFe ----------
-
-export async function obterNfeConfig(db, empresaId) {
-  const { rows } = await db.consultar('SELECT * FROM notafacil_nfe_config WHERE empresa_id = \$1', [empresaId]);
-  return rows[0] || null;
-}
-
-// Nunca persistimos a chave privada; so referencia + nome da env da senha.
-export async function gravarNfeConfig(db, empresaId, dados = {}) {
-  const ambientes = ['off', 'homologacao', 'producao'];
-  const ambiente = ambientes.includes(String(dados.ambiente || '').toLowerCase())
-    ? String(dados.ambiente).toLowerCase()
-    : 'off';
-  // provider_api_key: vazio mantem o que ja existe (nao limpa sem querer)
-  const chaveExistente = (await obterNfeConfig(db, empresaId))?.provider_api_key || '';
-  const chaveNova = dados.provider_api_key === '' || dados.provider_api_key === null || dados.provider_api_key === undefined
-    ? chaveExistente
-    : String(dados.provider_api_key).slice(0, 500);
-  const limparChave = dados.clear_provider_key === true;
-
-  const { rows } = await db.consultar(
-    `INSERT INTO notafacil_nfe_config
-      (empresa_id, cnpj, uf, ambiente, provedor, ativo, cert_referencia, cert_key_path, cert_cer_path,
-       cert_senha_env, provider_base_url, provider_api_key, nsu, atualizado_em)
-     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,COALESCE((SELECT nsu FROM notafacil_nfe_config WHERE empresa_id=\$1),'0'),\$13)
-     ON CONFLICT (empresa_id) DO UPDATE SET
-       cnpj=EXCLUDED.cnpj, uf=EXCLUDED.uf, ambiente=EXCLUDED.ambiente, provedor=EXCLUDED.provedor,
-       ativo=EXCLUDED.ativo, cert_referencia=EXCLUDED.cert_referencia, cert_key_path=EXCLUDED.cert_key_path,
-       cert_cer_path=EXCLUDED.cert_cer_path, cert_senha_env=EXCLUDED.cert_senha_env,
-       provider_base_url=EXCLUDED.provider_base_url, provider_api_key=EXCLUDED.provider_api_key,
-       atualizado_em=EXCLUDED.atualizado_em
-     RETURNING *`,
-    [
-      empresaId,
-      String(dados.cnpj || '').replace(/\D/g, ''),
-      String(dados.uf || 'AN').toUpperCase().slice(0, 2),
-      ambiente,
-      String(dados.provedor || '').slice(0, 40),
-      Boolean(dados.ativo),
-      String(dados.cert_referencia || '').slice(0, 400),
-      String(dados.cert_key_path || '').slice(0, 400),
-      String(dados.cert_cer_path || '').slice(0, 400),
-      String(dados.cert_senha_env || 'NFE_CERT_SENHA').slice(0, 100),
-      String(dados.provider_base_url || '').slice(0, 400),
-      limparChave ? '' : chaveNova,
-      agoraISO(),
-    ]
-  );
-  return nfePublica(rows[0]);
-}
-
-// Nunca expor segredos. provider_api_key so vira has_api_key.
-export function nfePublica(linha) {
-  if (!linha) return null;
-  const { provider_api_key, ...resto } = linha;
-  return { ...resto, has_api_key: Boolean(provider_api_key) };
-}
-
-export async function atualizarNfeNsu(db, empresaId, nsu) {
-  await db.consultar('UPDATE notafacil_nfe_config SET nsu = \$1 WHERE empresa_id = \$2', [String(nsu ?? '0'), empresaId]);
-}
-
-// Cria conta a partir de uma nota parseada do XML da SEFAZ.
-// Direcao financeira: nota emitida POR mim (emitente == meu CNPJ) -> conta a
-// RECEBER; nota emitida PARA mim / por terceiro -> conta a PAGAR.
-export async function criarContaDaNFeXml(db, nota, empresaId = null, cnpj = '') {
-  const meuCnpj = String(cnpj || '').replace(/\D/g, '');
-  const dest = String(nota?.destinatario_cnpj || '').replace(/\D/g, '');
-  const emit = String(nota?.emitente_cnpj || '').replace(/\D/g, '');
-  const tipo = meuCnpj && emit === meuCnpj ? 'receber' : 'pagar';
-
-  const chave = String(nota?.chave_acesso || '').replace(/\D/g, '').slice(0, 44);
-  const emissao = String(nota?.data_emissao || '').slice(0, 10);
-  const duplicatas = Array.isArray(nota?.duplicatas) ? nota.duplicatas : [];
-  const vencimento = String(nota?.vencimento || duplicatas[0]?.vencimento || emissao || '').slice(0, 10);
-
-  // contraparte: quem recebe voce e o cliente (nota sua) ou quem te vende (nota recebida)
-  const contraparte = (tipo === 'receber' ? nota?.destinatario_nome : nota?.emitente_nome) || nota?.emitente_nome || '';
-  const contraparteCnpj = (tipo === 'receber' ? dest : emit) || emit;
-
-  const descricao = [
-    nota?.tipo_documento || 'NF-e',
-    nota?.numero ? `nº ${nota.numero}` : '',
-    contraparte,
-    chave ? `chave ${chave}` : '',
-  ].filter(Boolean).join(' - ').slice(0, 500);
-
-  const { rows } = await db.consultar(
-    `INSERT INTO notafacil_contas
-      (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, criado_em, atualizado_em)
-     VALUES ($1,NULL,$2,'aberta',$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING *`,
-    [
-      empresaId ?? null,
-      tipo,
-      meuCnpj,
-      contraparte.slice(0, 200),
-      String(contraparteCnpj).slice(0, 30),
-      descricao,
-      Number(nota?.valor_total || 0) || 0,
-      vencimento,
-      emissao,
-      agoraISO(),
-    ]
-  );
-  return rows[0];
-}
