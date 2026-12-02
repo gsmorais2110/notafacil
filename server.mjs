@@ -30,6 +30,12 @@ import {
   definirEmpresaSenha,
   excluirEmpresa,
   fotoPermitida,
+  listarContas,
+  obterConta,
+  criarConta,
+  atualizarConta,
+  excluirConta,
+  importarContasDasNotas,
 } from './src/db.mjs';
 import { normalizarNota, normalizarBusca } from './src/normalizar.mjs';
 import {
@@ -291,6 +297,24 @@ function dadosNota(body) {
   delete copia.foto;
   delete copia.thumb;
   return copia;
+}
+
+function filtrosDaContas(url) {
+  return {
+    tipo: url.searchParams.get('tipo') || '',
+    status: url.searchParams.get('status') || '',
+    cnpj: url.searchParams.get('cnpj') || '',
+    busca: url.searchParams.get('busca') || '',
+    mes: url.searchParams.get('mes') || '',
+    de: url.searchParams.get('de') || '',
+    ate: url.searchParams.get('ate') || '',
+  };
+}
+
+async function cnpjDaEmpresa(empresaId) {
+  if (!empresaId) return '';
+  const empresa = await obterEmpresa(db, empresaId);
+  return String(empresa?.cnpj || '').replace(/\D/g, '');
 }
 
 function filtrosDaUrl(url) {
@@ -702,6 +726,76 @@ async function rotear(req, res) {
 
   // escopo por empresa: admin (null) vê tudo; empresa só o que é dela
   const escopo = req.escopo ?? null;
+
+
+  // ---- Contas a pagar / a receber do CNPJ da empresa ----
+  if (caminho === '/api/contas' && metodo === 'GET') {
+    responderJson(res, 200, await listarContas(db, filtrosDaContas(url), escopo));
+    return;
+  }
+
+  if (caminho === '/api/contas' && metodo === 'POST') {
+    limitarAcao(req, limitadorAcoes, 'conta-nova');
+    const body = await lerJson(req, 16 * 1024);
+    const cnpj = await cnpjDaEmpresa(req.escopo);
+    const conta = await criarConta(db, body, req.escopo ?? null, cnpj);
+    responderJson(res, 201, { conta });
+    return;
+  }
+
+  // "Puxar": cria contas a pagar a partir das notas do meu CNPJ que ainda
+  // nao viraram conta. Idempotente.
+  if (caminho === '/api/contas/importar-notas' && metodo === 'POST') {
+    limitarAcao(req, limitadorAcoes, 'conta-importar');
+    const cnpj = await cnpjDaEmpresa(req.escopo);
+    const criadas = await importarContasDasNotas(db, req.escopo ?? null, cnpj);
+    responderJson(res, 200, { ok: true, criadas });
+    return;
+  }
+
+  // CNPJ da empresa logada + quantas notas/contas existem no meu escopo.
+  if (caminho === '/api/minha-empresa' && metodo === 'GET') {
+    const empresa = req.escopo ? await obterEmpresa(db, req.escopo) : null;
+    responderJson(res, 200, {
+      empresa_id: req.escopo ?? null,
+      admin: Boolean(req.admin),
+      cnpj: (empresa?.cnpj || '').replace(/\D/g, ''),
+      nome: empresa?.nome || '',
+    });
+    return;
+  }
+
+  const contaMatch = caminho.match(/^\/api\/contas\/(\d+)$/);
+  if (contaMatch) {
+    const id = Number(contaMatch[1]);
+    const existente = await obterConta(db, id, escopo);
+    if (!existente) throw new HttpError(404, 'Conta não encontrada.');
+
+    if (metodo === 'GET') {
+      responderJson(res, 200, { conta: existente });
+      return;
+    }
+    if (metodo === 'PATCH') {
+      limitarAcao(req, limitadorAcoes, 'conta-status');
+      const body = await lerJson(req, 8 * 1024);
+      const conta = await atualizarConta(db, id, body, escopo);
+      responderJson(res, 200, { conta });
+      return;
+    }
+    if (metodo === 'PUT') {
+      limitarAcao(req, limitadorAcoes, 'conta-editar');
+      const body = await lerJson(req, 16 * 1024);
+      const conta = await atualizarConta(db, id, body, escopo);
+      responderJson(res, 200, { conta });
+      return;
+    }
+    if (metodo === 'DELETE') {
+      limitarAcao(req, limitadorAcoes, 'conta-apagar');
+      await excluirConta(db, id, escopo);
+      responderJson(res, 200, { ok: true });
+      return;
+    }
+  }
 
   if (caminho === '/api/relatorios' && metodo === 'GET') {
     responderJson(res, 200, await relatorio(db, filtrosDaUrl(url), escopo));

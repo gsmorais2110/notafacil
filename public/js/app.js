@@ -6,6 +6,7 @@ import { renderEditor } from './views/editor.js';
 import { renderDetalhe } from './views/detalhe.js';
 import { renderConfig } from './views/config.js';
 import { renderRelatorios } from './views/relatorios.js';
+import { renderContas } from './views/contas.js';
 
 const TITULOS = {
   inicio: 'Início',
@@ -15,12 +16,13 @@ const TITULOS = {
   nota: 'Nota',
   config: 'Ajustes',
   relatorios: 'Relatórios',
+  contas: 'Notas e contas',
 };
 
 function lerRota() {
   const bruto = location.hash.replace(/^#\/?/, '');
   const [view = 'inicio', id = ''] = bruto.split('/');
-  const conhecidas = ['inicio', 'notas', 'nova', 'editar', 'nota', 'config', 'relatorios'];
+  const conhecidas = ['inicio', 'notas', 'nova', 'editar', 'nota', 'config', 'relatorios', 'contas'];
   return {
     view: conhecidas.includes(view) ? view : 'inicio',
     id,
@@ -82,6 +84,7 @@ export async function render() {
     else if (view === 'editar') await renderEditor(main, id);
     else if (view === 'nota') await renderDetalhe(main, id);
     else if (view === 'relatorios') await renderRelatorios(main);
+    else if (view === 'contas') await renderContas(main);
     else if (view === 'config') await renderConfig(main);
     else await renderInicio(main);
 

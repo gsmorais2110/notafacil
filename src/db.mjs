@@ -133,6 +133,28 @@ const MIGRACOES = `
   DROP INDEX IF EXISTS idx_notas_chave;
   CREATE UNIQUE INDEX IF NOT EXISTS idx_notas_chave
     ON notafacil_notas (COALESCE(empresa_id, 0), chave_acesso) WHERE chave_acesso <> '';
+
+  -- Contas a pagar / a receber ligadas ao CNPJ da empresa.
+  CREATE TABLE IF NOT EXISTS notafacil_contas (
+    id SERIAL PRIMARY KEY,
+    empresa_id INTEGER,
+    nota_id INTEGER,
+    tipo TEXT NOT NULL DEFAULT 'pagar',
+    status TEXT NOT NULL DEFAULT 'aberta',
+    cnpj TEXT NOT NULL DEFAULT '',
+    contraparte TEXT NOT NULL DEFAULT '',
+    contraparte_cnpj TEXT NOT NULL DEFAULT '',
+    descricao TEXT NOT NULL DEFAULT '',
+    valor DOUBLE PRECISION NOT NULL DEFAULT 0,
+    vencimento TEXT NOT NULL DEFAULT '',
+    emissao TEXT NOT NULL DEFAULT '',
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_contas_empresa ON notafacil_contas (empresa_id);
+  CREATE INDEX IF NOT EXISTS idx_contas_cnpj ON notafacil_contas (cnpj);
+  CREATE INDEX IF NOT EXISTS idx_contas_vencimento ON notafacil_contas (vencimento);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_contas_nota ON notafacil_contas (nota_id) WHERE nota_id IS NOT NULL;
 `;
 
 export function stringConexao() {
@@ -757,4 +779,226 @@ export async function fotoPermitida(db, nome, empresaId = null) {
   if (!linha) return false;
   if (empresaId === null || empresaId === undefined) return true; // admin
   return numero(linha.empresa_id) === numero(empresaId);
+}
+
+
+// ---------- Contas a pagar / a receber (por CNPJ) ----------
+
+export const CONTAS_TIPOS = ['pagar', 'receber'];
+export const CONTAS_STATUS = ['aberta', 'paga', 'recebida', 'cancelada'];
+
+function soDigitos(valor, max = 30) {
+  return String(valor ?? '').replace(/\D/g, '').slice(0, max);
+}
+
+function textoCurto(valor, max = 200) {
+  return String(valor ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function contaDaLinha(linha) {
+  return {
+    id: numero(linha.id),
+    empresa_id: linha.empresa_id === null || linha.empresa_id === undefined ? null : numero(linha.empresa_id),
+    nota_id: linha.nota_id === null || linha.nota_id === undefined ? null : numero(linha.nota_id),
+    tipo: CONTAS_TIPOS.includes(linha.tipo) ? linha.tipo : 'pagar',
+    status: CONTAS_STATUS.includes(linha.status) ? linha.status : 'aberta',
+    cnpj: linha.cnpj || '',
+    contraparte: linha.contraparte || '',
+    contraparte_cnpj: linha.contraparte_cnpj || '',
+    descricao: linha.descricao || '',
+    valor: numero(linha.valor),
+    vencimento: linha.vencimento || '',
+    emissao: linha.emissao || '',
+    criado_em: linha.criado_em,
+    atualizado_em: linha.atualizado_em,
+  };
+}
+
+function escopoConta(condicoes, params, empresaId) {
+  if (empresaId === null || empresaId === undefined) return;
+  params.push(empresaId);
+  condicoes.push(`empresa_id = \$${params.length}`);
+}
+
+export async function listarContas(db, filtros = {}, empresaId = null) {
+  const condicoes = [];
+  const params = [];
+
+  if (filtros.tipo && CONTAS_TIPOS.includes(filtros.tipo)) {
+    params.push(filtros.tipo);
+    condicoes.push(`tipo = \$${params.length}`);
+  }
+  if (filtros.status && CONTAS_STATUS.includes(filtros.status)) {
+    params.push(filtros.status);
+    condicoes.push(`status = \$${params.length}`);
+  }
+  if (filtros.cnpj) {
+    params.push(soDigitos(filtros.cnpj));
+    condicoes.push(`cnpj = \$${params.length}`);
+  }
+  if (filtros.mes && /^\d{4}-\d{2}$/.test(filtros.mes)) {
+    params.push(`${filtros.mes}%`);
+    condicoes.push(`vencimento LIKE \$${params.length}`);
+  }
+  if (filtros.de) {
+    params.push(filtros.de);
+    condicoes.push(`vencimento >= \$${params.length}`);
+  }
+  if (filtros.ate) {
+    params.push(filtros.ate);
+    condicoes.push(`vencimento <= \$${params.length}`);
+  }
+  if (filtros.busca) {
+    const tokens = normalizarBusca(filtros.busca).split(' ').filter(Boolean).slice(0, 8);
+    for (const token of tokens) {
+      params.push(`%${token}%`);
+      condicoes.push(
+        `(lower(contraparte) LIKE \$${params.length} OR lower(descricao) LIKE \$${params.length} OR replace(contraparte_cnpj, '.', '') LIKE \$${params.length} OR replace(contraparte_cnpj, '/', '') LIKE \$${params.length} OR contraparte_cnpj LIKE \$${params.length} OR replace(cnpj, '.', '') LIKE \$${params.length})`
+      );
+    }
+  }
+
+  escopoConta(condicoes, params, empresaId);
+  const where = condicoes.length ? `WHERE ${condicoes.join(' AND ')}` : '';
+
+  const { rows } = await db.consultar(
+    `SELECT * FROM notafacil_contas ${where} ORDER BY vencimento ASC, id DESC LIMIT 10000`,
+    params
+  );
+
+  const contas = rows.map(contaDaLinha);
+  const hoje = new Date().toISOString().slice(0, 10);
+  const abertas = contas.filter((c) => c.status === 'aberta');
+  const resumo = {
+    total: contas.length,
+    abertas: abertas.length,
+    aPagar: Math.round(abertas.filter((c) => c.tipo === 'pagar').reduce((s, c) => s + c.valor, 0) * 100) / 100,
+    aReceber: Math.round(abertas.filter((c) => c.tipo === 'receber').reduce((s, c) => s + c.valor, 0) * 100) / 100,
+    vencidas: abertas.filter((c) => c.vencimento && c.vencimento < hoje).length,
+  };
+  return { contas, resumo };
+}
+
+export async function obterConta(db, id, empresaId = null) {
+  const condicoes = ['id = \$1'];
+  const params = [id];
+  escopoConta(condicoes, params, empresaId);
+  const { rows } = await db.consultar(`SELECT * FROM notafacil_contas WHERE ${condicoes.join(' AND ')}`, params);
+  return rows[0] ? contaDaLinha(rows[0]) : null;
+}
+
+export async function criarConta(db, entrada, empresaId = null, cnpjPadrao = '') {
+  const tipo = CONTAS_TIPOS.includes(entrada?.tipo) ? entrada.tipo : 'pagar';
+  const status = CONTAS_STATUS.includes(entrada?.status) ? entrada.status : 'aberta';
+  const valor = numero(entrada?.valor, 0);
+  const agora = agoraISO();
+
+  const { rows } = await db.consultar(
+    `INSERT INTO notafacil_contas
+      (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, criado_em, atualizado_em)
+     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,\$12)
+     RETURNING *`,
+    [
+      empresaId ?? null,
+      entrada?.nota_id ? numero(entrada.nota_id) : null,
+      tipo,
+      status,
+      soDigitos(entrada?.cnpj ?? cnpjPadrao),
+      textoCurto(entrada?.contraparte, 200),
+      soDigitos(entrada?.contraparte_cnpj, 30),
+      textoCurto(entrada?.descricao, 500),
+      valor,
+      safeData(entrada?.vencimento),
+      safeData(entrada?.emissao),
+      agora,
+    ]
+  );
+  return contaDaLinha(rows[0]);
+}
+
+function safeData(valor) {
+  const s = String(valor ?? '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+}
+
+export async function atualizarConta(db, id, entrada, empresaId = null) {
+  const atual = await obterConta(db, id, empresaId);
+  if (!atual) return null;
+
+  const tipo = CONTAS_TIPOS.includes(entrada?.tipo) ? entrada.tipo : atual.tipo;
+  const status = CONTAS_STATUS.includes(entrada?.status) ? entrada.status : atual.status;
+  const valor = entrada?.valor !== undefined && Number.isFinite(Number(entrada.valor)) ? numero(entrada.valor) : atual.valor;
+  const cnpj = entrada?.cnpj !== undefined ? soDigitos(entrada.cnpj) : atual.cnpj;
+  const contraparte = entrada?.contraparte !== undefined ? textoCurto(entrada.contraparte, 200) : atual.contraparte;
+  const contraparteCnpj = entrada?.contraparte_cnpj !== undefined ? soDigitos(entrada.contraparte_cnpj, 30) : atual.contraparte_cnpj;
+  const descricao = entrada?.descricao !== undefined ? textoCurto(entrada.descricao, 500) : atual.descricao;
+  const vencimento = entrada?.vencimento !== undefined ? safeData(entrada.vencimento) : atual.vencimento;
+  const emissao = entrada?.emissao !== undefined ? safeData(entrada.emissao) : atual.emissao;
+
+  const condicoes = ['id = \$1'];
+  const params = [id];
+  escopoConta(condicoes, params, empresaId);
+
+  const { rows } = await db.consultar(
+    `UPDATE notafacil_contas
+       SET tipo=\$${params.length + 1}, status=\$${params.length + 2}, cnpj=\$${params.length + 3},
+           contraparte=\$${params.length + 4}, contraparte_cnpj=\$${params.length + 5}, descricao=\$${params.length + 6},
+           valor=\$${params.length + 7}, vencimento=\$${params.length + 8}, emissao=\$${params.length + 9}, atualizado_em=\$${params.length + 10}
+     WHERE ${condicoes.join(' AND ')} RETURNING *`,
+    [...params, tipo, status, cnpj, contraparte, contraparteCnpj, descricao, valor, vencimento, emissao, agoraISO()]
+  );
+  return rows[0] ? contaDaLinha(rows[0]) : null;
+}
+
+export async function excluirConta(db, id, empresaId = null) {
+  const condicoes = ['id = \$1'];
+  const params = [id];
+  escopoConta(condicoes, params, empresaId);
+  const { rowCount } = await db.consultar(`DELETE FROM notafacil_contas WHERE ${condicoes.join(' AND ')}`, params);
+  return Boolean(rowCount);
+}
+
+// "Puxa as notas": cria contas a pagar a partir das notas do CNPJ/empresa
+// que ainda nao viraram conta. Idempotente (indice unico em nota_id).
+export async function importarContasDasNotas(db, empresaId = null, cnpj = '') {
+  const condicoes = ['n.id NOT IN (SELECT nota_id FROM notafacil_contas WHERE nota_id IS NOT NULL)'];
+  const params = [];
+  if (empresaId !== null && empresaId !== undefined) {
+    params.push(empresaId);
+    condicoes.push(`n.empresa_id = \$${params.length}`);
+  }
+
+  const { rows } = await db.consultar(
+    `SELECT n.* FROM notafacil_notas n WHERE ${condicoes.join(' AND ')} ORDER BY n.data_emissao DESC LIMIT 1000`,
+    params
+  );
+
+  let criadas = 0;
+  const meuCnpj = soDigitos(cnpj);
+  for (const nota of rows) {
+    const emissao = safeData(nota.data_emissao);
+    const insercao = await db.consultar(
+      `INSERT INTO notafacil_contas
+        (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, criado_em, atualizado_em)
+       VALUES (\$1,\$2,'pagar','aberta',\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$10)
+       ON CONFLICT DO NOTHING`,
+      [
+        empresaId ?? null,
+        nota.id,
+        meuCnpj,
+        textoCurto(nota.emitente_nome, 200),
+        soDigitos(nota.emitente_cnpj, 30),
+        textoCurto(
+          [nota.tipo_documento, nota.numero ? `nº ${nota.numero}` : '', nota.emitente_nome].filter(Boolean).join(' - '),
+          500
+        ),
+        numero(nota.valor_total, 0),
+        emissao,
+        emissao,
+        agoraISO(),
+      ]
+    );
+    criadas += insercao.rowCount || 0;
+  }
+  return criadas;
 }
