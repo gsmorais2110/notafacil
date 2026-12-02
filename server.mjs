@@ -36,6 +36,7 @@ import {
   atualizarConta,
   excluirConta,
   importarContasDasNotas,
+  criarContaDaNotaIA,
 } from './src/db.mjs';
 import { normalizarNota, normalizarBusca } from './src/normalizar.mjs';
 import {
@@ -761,6 +762,43 @@ async function rotear(req, res) {
       admin: Boolean(req.admin),
       cnpj: (empresa?.cnpj || '').replace(/\D/g, ''),
       nome: empresa?.nome || '',
+    });
+    return;
+  }
+
+
+  // IA reconhece a conta: recebe uma foto (imagem) OU nota_id de uma nota ja
+  // salva, extrai vencimento/duplicata/destinatario e cria a conta a pagar/
+  // a receber com o CNPJ da empresa.
+  if (caminho === '/api/contas/ia' && metodo === 'POST') {
+    limitarAcao(req, limitadorIA, 'conta-ia');
+    const body = await lerJson(req);
+    const cnpj = await cnpjDaEmpresa(req.escopo);
+
+    let nota;
+    if (body?.nota_id !== undefined && body?.nota_id !== null && String(body.nota_id) !== '') {
+      const alvo = await obterNota(db, Number(body.nota_id), escopo);
+      if (!alvo) throw new HttpError(404, 'Nota não encontrada.');
+      nota = alvo; // ja tem vencimento/destinatario reconhecidos
+    } else if (typeof body?.imagem === 'string' && body.imagem) {
+      const resultado = await extrairNota(await configIA(db), body.imagem);
+      nota = resultado.nota;
+    } else {
+      throw new HttpError(400, 'Envie uma foto (imagem) ou o id de uma nota.');
+    }
+
+    const r = await criarContaDaNotaIA(db, nota, req.escopo ?? null, cnpj);
+    responderJson(res, r.jaExistia ? 200 : 201, {
+      ok: true,
+      ja_existia: r.jaExistia,
+      contas: r.contas,
+      reconhecido: {
+        vencimento: nota.vencimento || '',
+        duplicatas: nota.duplicatas || [],
+        destinatario_cnpj: nota.destinatario_cnpj || '',
+        destinatario_nome: nota.destinatario_nome || '',
+        emitente_cnpj: nota.emitente_cnpj || '',
+      },
     });
     return;
   }

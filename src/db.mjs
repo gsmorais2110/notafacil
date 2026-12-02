@@ -52,6 +52,9 @@ function notaDaLinha(linha, completa = true, assinadas = null) {
     foto_url: fotoUrl,
     thumb_url: thumbUrl,
     conferida: Boolean(linha.conferida),
+    vencimento: linha.vencimento || '',
+    destinatario_cnpj: linha.destinatario_cnpj || '',
+    destinatario_nome: linha.destinatario_nome || '',
     criado_em: linha.criado_em,
     atualizado_em: linha.atualizado_em,
   };
@@ -155,6 +158,11 @@ const MIGRACOES = `
   CREATE INDEX IF NOT EXISTS idx_contas_cnpj ON notafacil_contas (cnpj);
   CREATE INDEX IF NOT EXISTS idx_contas_vencimento ON notafacil_contas (vencimento);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_contas_nota ON notafacil_contas (nota_id) WHERE nota_id IS NOT NULL;
+
+  -- Dados de conta extraídos pela IA da nota (vencimento/duplicata + destinatário).
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS vencimento TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS destinatario_cnpj TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS destinatario_nome TEXT NOT NULL DEFAULT '';
 `;
 
 export function stringConexao() {
@@ -229,8 +237,9 @@ export async function criarNota(db, entrada, arquivos = {}, empresaId = null) {
       tipo_documento, emitente_nome, emitente_cnpj, numero, serie, chave_acesso,
       data_emissao, valor_total, tributos_total, forma_pagamento, categoria,
       observacoes, itens_json, tributos_json, alertas_json, foto_arquivo,
-      thumb_arquivo, conferida, busca, criado_em, atualizado_em, empresa_id
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+      thumb_arquivo, conferida, busca, criado_em, atualizado_em,
+      vencimento, destinatario_cnpj, destinatario_nome, empresa_id
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
     RETURNING id`,
     [
       nota.tipo_documento,
@@ -254,6 +263,9 @@ export async function criarNota(db, entrada, arquivos = {}, empresaId = null) {
       busca,
       agora,
       agora,
+      nota.vencimento || '',
+      nota.destinatario_cnpj || '',
+      nota.destinatario_nome || '',
       empresaId ?? null,
     ]
   );
@@ -304,8 +316,10 @@ export async function atualizarNota(db, id, entrada, arquivos = null, empresaId 
       serie = $5, chave_acesso = $6, data_emissao = $7, valor_total = $8,
       tributos_total = $9, forma_pagamento = $10, categoria = $11, observacoes = $12,
       itens_json = $13, tributos_json = $14, alertas_json = $15, foto_arquivo = $16,
-      thumb_arquivo = $17, conferida = $18, busca = $19, atualizado_em = $20
-    WHERE id = $21`,
+      thumb_arquivo = $17, conferida = $18, busca = $19,
+      vencimento = $20, destinatario_cnpj = $21, destinatario_nome = $22,
+      atualizado_em = $23
+    WHERE id = $24`,
     [
       nota.tipo_documento,
       nota.emitente_nome,
@@ -326,6 +340,9 @@ export async function atualizarNota(db, id, entrada, arquivos = null, empresaId 
       thumb,
       Boolean(nota.conferida),
       busca,
+      nota.vencimento || '',
+      nota.destinatario_cnpj || '',
+      nota.destinatario_nome || '',
       agoraISO(),
       id,
     ]
@@ -977,14 +994,20 @@ export async function importarContasDasNotas(db, empresaId = null, cnpj = '') {
   const meuCnpj = soDigitos(cnpj);
   for (const nota of rows) {
     const emissao = safeData(nota.data_emissao);
+    // vencimento reconhecido (IA/duplicata) ou cai na emissao
+    const vencimento = safeData(nota.vencimento) || emissao;
+    // nota emitida PARA a empresa (destinatario = meu CNPJ) -> conta a receber
+    const destinatario = soDigitos(nota.destinatario_cnpj, 30);
+    const tipoConta = meuCnpj && destinatario && destinatario === meuCnpj ? 'receber' : 'pagar';
     const insercao = await db.consultar(
       `INSERT INTO notafacil_contas
         (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, criado_em, atualizado_em)
-       VALUES (\$1,\$2,'pagar','aberta',\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$10)
+       VALUES (\$1,\$2,\$3,'aberta',\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$11)
        ON CONFLICT DO NOTHING`,
       [
         empresaId ?? null,
         nota.id,
+        tipoConta,
         meuCnpj,
         textoCurto(nota.emitente_nome, 200),
         soDigitos(nota.emitente_cnpj, 30),
@@ -993,7 +1016,7 @@ export async function importarContasDasNotas(db, empresaId = null, cnpj = '') {
           500
         ),
         numero(nota.valor_total, 0),
-        emissao,
+        vencimento,
         emissao,
         agoraISO(),
       ]
@@ -1001,4 +1024,51 @@ export async function importarContasDasNotas(db, empresaId = null, cnpj = '') {
     criadas += insercao.rowCount || 0;
   }
   return criadas;
+}
+
+// Conta reconhecida pela IA a partir de uma nota (foto ou nota ja salva).
+// Usa vencimento/duplicata + destinatario para classificar pagar/receber.
+export async function criarContaDaNotaIA(db, nota, empresaId = null, cnpj = '') {
+  const meuCnpj = soDigitos(cnpj);
+  const destinatario = soDigitos(nota?.destinatario_cnpj, 30);
+  const tipo = meuCnpj && destinatario && destinatario === meuCnpj ? 'receber' : 'pagar';
+  const emissao = safeData(nota?.emissao || nota?.data_emissao);
+  const duplicatas = Array.isArray(nota?.duplicatas) ? nota.duplicatas : [];
+  const vencimento =
+    safeData(nota?.vencimento) ||
+    (duplicatas[0] && safeData(duplicatas[0].vencimento)) ||
+    emissao;
+
+  const notaId = nota?.id ? numero(nota.id) : null;
+  if (notaId) {
+    const { rows } = await db.consultar('SELECT 1 FROM notafacil_contas WHERE nota_id = \$1 LIMIT 1', [notaId]);
+    if (rows.length) return { jaExistia: true, contas: [] };
+  }
+
+  const contraparte = textoCurto(nota?.contraparte || nota?.emitente_nome || '', 200);
+  const contraparteCnpj = soDigitos(nota?.contraparte_cnpj || nota?.emitente_cnpj, 30);
+  const descricao = textoCurto(
+    nota?.descricao ||
+      [nota?.tipo_documento, nota?.numero ? `nº ${nota.numero}` : '', contraparte].filter(Boolean).join(' - '),
+    500
+  );
+
+  const conta = await criarConta(
+    db,
+    {
+      tipo,
+      status: 'aberta',
+      cnpj: meuCnpj,
+      contraparte,
+      contraparte_cnpj: contraparteCnpj,
+      descricao,
+      valor: numero(nota?.valor ?? nota?.valor_total, 0),
+      vencimento,
+      emissao,
+      nota_id: notaId,
+    },
+    empresaId,
+    meuCnpj
+  );
+  return { jaExistia: false, contas: [conta] };
 }

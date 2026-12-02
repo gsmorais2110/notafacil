@@ -93,6 +93,8 @@ export async function renderContas(main) {
           <div class="acoes">
             <a class="btn btn-secundario" href="#/notas">${icon('lista', 17)} Notas do meu CNPJ</a>
             <button class="btn btn-primario" type="button" data-puxar>${icon('raio', 17)} Puxar das notas</button>
+            <button class="btn btn-primario" type="button" data-puxar-ia>${icon('raio', 17)} Puxar com IA (foto)</button>
+            <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-ia-foto hidden />
           </div>
         </div>
 
@@ -155,6 +157,29 @@ export async function renderContas(main) {
       </div>`;
 
     // ---------- eventos ----------
+    main.querySelector('[data-puxar-ia]')?.addEventListener('click', () => main.querySelector('[data-ia-foto]')?.click());
+    main.querySelector('[data-ia-foto]')?.addEventListener('change', async (e) => {
+      const arquivo = e.target.files && e.target.files[0];
+      if (!arquivo) return;
+      const botao = main.querySelector('[data-puxar-ia]');
+      if (botao) { botao.disabled = true; botao.dataset.rotulo = botao.innerHTML; botao.innerHTML = 'Analisando com IA…'; }
+      try {
+        const imagem = await paraDataUrl(arquivo);
+        const r = await api('/api/contas/ia', { method: 'POST', body: JSON.stringify({ imagem }) });
+        if (r.ja_existia) toast('Essa nota ja virou conta.');
+        else {
+          const rec = r.reconhecido || {};
+          toast('IA reconheceu a conta' + (rec.vencimento ? ' - venc. ' + fmtData(rec.vencimento) : ''));
+        }
+        await pintar();
+      } catch (erro) {
+        toast(erro.message, 'erro');
+        if (botao) { botao.disabled = false; if (botao.dataset.rotulo) botao.innerHTML = botao.dataset.rotulo; }
+      } finally {
+        e.target.value = '';
+      }
+    });
+
     main.querySelector('[data-puxar]')?.addEventListener('click', async (e) => {
       e.target.disabled = true;
       try {
@@ -256,4 +281,13 @@ function formatarCnpj(s) {
   const d = String(s || '').replace(/\D/g, '');
   if (d.length === 14) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
   return s || '';
+}
+
+function paraDataUrl(arquivo) {
+  return new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+    leitor.onload = () => resolve(String(leitor.result));
+    leitor.onerror = reject;
+    leitor.readAsDataURL(arquivo);
+  });
 }

@@ -220,6 +220,31 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     conferidaBruta === '1' ||
     conferidaBruta === 'true';
 
+  // --- Dados de conta (para reconhecer contas a pagar/a receber) ---
+  // Destinatario (quem recebe a nota). Se o CNPJ for o da propria empresa,
+  // a nota foi emitida PARA voce -> conta a receber; senao, conta a pagar.
+  const destinatario = e.destinatario && typeof e.destinatario === 'object' ? e.destinatario : {};
+  const destinatarioCnpj = limparTexto(
+    e.destinatario_cnpj ?? destinatario.cnpj ?? destinatario.cpf ?? destinatario.documento,
+    30
+  );
+  const destinatarioNome = limparTexto(e.destinatario_nome ?? destinatario.nome, 200);
+
+  // Vencimento da conta/duplicata. Se nao houver, usa null e quem cria a conta
+  // cai na data de emissao. Tambem olhamos a primeira duplicata.
+  let vencimento = dataISO(e.vencimento ?? e.data_vencimento ?? e.vencimento_data);
+  const duplicatasBrutas = Array.isArray(e.duplicatas) ? e.duplicatas : [];
+  const duplicatas = duplicatasBrutas
+    .map((d) => (d && typeof d === 'object' ? d : null))
+    .filter(Boolean)
+    .map((d) => ({
+      numero: limparTexto(d.numero ?? d.numero_duplicata, 40),
+      vencimento: dataISO(d.vencimento ?? d.data_vencimento),
+      valor: numero(d.valor ?? d.valor_total, 0),
+    }))
+    .slice(0, 50);
+  if (!vencimento && duplicatas.length) vencimento = duplicatas[0].vencimento || '';
+
   return {
     tipo_documento: normalizarTipoDocumento(e.tipo_documento ?? e.tipo),
     emitente_nome: limparTexto(e.emitente_nome ?? emitente.nome, 200),
@@ -235,6 +260,10 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     forma_pagamento: limparTexto(e.forma_pagamento ?? e.pagamento, 60),
     categoria: normalizarCategoria(e.categoria),
     observacoes: limparTexto(e.observacoes ?? e.observacao, 2000),
+    vencimento,
+    destinatario_cnpj: destinatarioCnpj,
+    destinatario_nome: destinatarioNome,
+    duplicatas,
     itens,
     tributos,
     alertas,
