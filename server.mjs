@@ -755,7 +755,7 @@ async function rotear(req, res) {
     const empresa = await obterEmpresa(db, alvo);
     if (!empresa) throw new HttpError(404, 'Empresa não encontrada.');
     const cfg = await gravarNfeConfig(db, alvo, { ...body, cnpj: body.cnpj || empresa.cnpj });
-    responderJson(res, 200, { ok: true, config: nfePublica(cfg) });
+    responderJson(res, 200, { ok: true, config: cfg });
     return;
   }
 
