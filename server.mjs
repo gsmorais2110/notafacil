@@ -37,7 +37,12 @@ import {
   excluirConta,
   importarContasDasNotas,
   criarContaDaNotaIA,
+  obterNfeConfig,
+  gravarNfeConfig,
+  criarContaDaNFeXml,
 } from './src/db.mjs';
+import { configSefaz, consultarDFe, SefazNaoConfigurado } from './src/nfe-sefaz.mjs';
+import { parsearNFeXml } from './src/nfe-xml.mjs';
 import { normalizarNota, normalizarBusca } from './src/normalizar.mjs';
 import {
   PRESETS,
@@ -728,6 +733,67 @@ async function rotear(req, res) {
   // escopo por empresa: admin (null) vê tudo; empresa só o que é dela
   const escopo = req.escopo ?? null;
 
+
+
+  // ---- SEFAZ / NFe (esqueleto; precisa certificado + convenio) ----
+  if (caminho === '/api/sefaz/config' && metodo === 'GET') {
+    if (!req.admin && !req.escopo) throw new HttpError(403, 'Sem empresa associada.');
+    const alvo = req.escopo ?? (Number(url.searchParams.get('empresa_id') || 0) || null);
+    if (req.admin && !alvo) { responderJson(res, 200, { config: null, ativo: false, aviso: 'selecione uma empresa' }); return; }
+    if (!req.admin && alvo !== req.escopo) throw new HttpError(403, 'Sem acesso a esta empresa.');
+    const cfg = alvo ? await obterNfeConfig(db, alvo) : null;
+    responderJson(res, 200, { config: cfg, ativo: Boolean(cfg?.ativo) });
+    return;
+  }
+
+  if (caminho === '/api/sefaz/config' && metodo === 'PUT') {
+    if (!req.admin) throw new HttpError(403, 'Apenas o administrador.');
+    const body = await lerJson(req, 16 * 1024);
+    const alvo = Number(body.empresa_id || 0);
+    if (!alvo) throw new HttpError(400, 'empresa_id obrigatório.');
+    const empresa = await obterEmpresa(db, alvo);
+    if (!empresa) throw new HttpError(404, 'Empresa não encontrada.');
+    const cfg = await gravarNfeConfig(db, alvo, { ...body, cnpj: body.cnpj || empresa.cnpj });
+    responderJson(res, 200, { ok: true, config: cfg });
+    return;
+  }
+
+  // Offline: recebe o XML de uma NF-e (nfeProc/NFe) ja confiavel e cria conta.
+  if (caminho === '/api/sefaz/xml' && metodo === 'POST') {
+    limitarAcao(req, limitadorAcoes, 'sefaz-xml');
+    const body = await lerJson(req, 32 * 1024 * 1024);
+    const xml = String(body.xml || '');
+    if (!xml.trim()) throw new HttpError(400, 'Envie o XML da NF-e.');
+    let nota;
+    try { nota = parsearNFeXml(xml); } catch (erro) { throw new HttpError(400, erro.message); }
+    const cnpj = await cnpjDaEmpresa(req.escopo);
+    const conta = await criarContaDaNFeXml(db, nota, req.escopo ?? null, cnpj);
+    responderJson(res, 201, { ok: true, nota, conta });
+    return;
+  }
+
+  // Puxar da SEFAZ. Retorna 501 claro se nao houver certificado + convenio.
+  if (caminho === '/api/sefaz/sincronizar' && metodo === 'POST') {
+    limitarAcao(req, limitadorIA, 'sefaz-sync');
+    const empresaId = req.escopo ?? null;
+    const empresa = empresaId ? await obterEmpresa(db, empresaId) : null;
+    const nfeCfg = empresaId ? await obterNfeConfig(db, empresaId) : null;
+    const cfg = configSefaz({
+      ...(empresa || {}),
+      cnpj: empresa?.cnpj,
+      nfe_config: nfeCfg || {},
+    });
+    if (!cfg.ativo) throw new HttpError(501, 'Integração SEFAZ desativada ou não configurada.', { codigo: 'sefaz_nao_configurado' });
+    try {
+      const nsu = nfeCfg?.nsu || '0';
+      const resultado = await consultarDFe(cfg, { nsu });
+      responderJson(res, 200, { ok: true, resultado });
+    } catch (erro) {
+      if (erro instanceof SefazNaoConfigurado) throw new HttpError(501, erro.message, { codigo: erro.codigo });
+      throw new HttpError(502, 'Falha ao consultar a SEFAZ: ' + (erro.message || erro));
+    }
+    return;
+  }
 
   // ---- Contas a pagar / a receber do CNPJ da empresa ----
   if (caminho === '/api/contas' && metodo === 'GET') {
