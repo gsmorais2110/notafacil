@@ -158,6 +158,7 @@ const MIGRACOES = `
   CREATE INDEX IF NOT EXISTS idx_contas_cnpj ON notafacil_contas (cnpj);
   CREATE INDEX IF NOT EXISTS idx_contas_vencimento ON notafacil_contas (vencimento);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_contas_nota ON notafacil_contas (nota_id) WHERE nota_id IS NOT NULL;
+  ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS agendado_em TEXT NOT NULL DEFAULT '';
 
   -- Dados de conta extraídos pela IA da nota (vencimento/duplicata + destinatário).
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS vencimento TEXT NOT NULL DEFAULT '';
@@ -828,6 +829,7 @@ function contaDaLinha(linha) {
     valor: numero(linha.valor),
     vencimento: linha.vencimento || '',
     emissao: linha.emissao || '',
+    agendado_em: linha.agendado_em || '',
     criado_em: linha.criado_em,
     atualizado_em: linha.atualizado_em,
   };
@@ -953,6 +955,7 @@ export async function atualizarConta(db, id, entrada, empresaId = null) {
   const descricao = entrada?.descricao !== undefined ? textoCurto(entrada.descricao, 500) : atual.descricao;
   const vencimento = entrada?.vencimento !== undefined ? safeData(entrada.vencimento) : atual.vencimento;
   const emissao = entrada?.emissao !== undefined ? safeData(entrada.emissao) : atual.emissao;
+  const agendadoEm = entrada?.agendado_em !== undefined ? safeData(entrada.agendado_em) : (atual.agendado_em || '');
 
   const condicoes = ['id = \$1'];
   const params = [id];
@@ -962,9 +965,9 @@ export async function atualizarConta(db, id, entrada, empresaId = null) {
     `UPDATE notafacil_contas
        SET tipo=\$${params.length + 1}, status=\$${params.length + 2}, cnpj=\$${params.length + 3},
            contraparte=\$${params.length + 4}, contraparte_cnpj=\$${params.length + 5}, descricao=\$${params.length + 6},
-           valor=\$${params.length + 7}, vencimento=\$${params.length + 8}, emissao=\$${params.length + 9}, atualizado_em=\$${params.length + 10}
+           valor=\$${params.length + 7}, vencimento=\$${params.length + 8}, emissao=\$${params.length + 9}, agendado_em=\$${params.length + 10}, atualizado_em=\$${params.length + 11}
      WHERE ${condicoes.join(' AND ')} RETURNING *`,
-    [...params, tipo, status, cnpj, contraparte, contraparteCnpj, descricao, valor, vencimento, emissao, agoraISO()]
+    [...params, tipo, status, cnpj, contraparte, contraparteCnpj, descricao, valor, vencimento, emissao, agendadoEm, agoraISO()]
   );
   return rows[0] ? contaDaLinha(rows[0]) : null;
 }

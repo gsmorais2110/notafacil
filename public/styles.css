@@ -1736,3 +1736,27 @@ button, [role="button"], .chip, .nav-inferior a, .nav-nova, .btn, .btn-icone, .s
   .conta-valor-lado .acoes-linha { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .conta-valor-lado .acoes-linha .btn { justify-content: center; width: 100%; padding: 8px; font-size: 0.78rem; }
 }
+
+
+/* contas a pagar na tela inicial */
+.conta-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.conta-alerta {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 0.74rem; font-weight: 700;
+  padding: 4px 10px; border-radius: 999px; background: var(--acento-claro, #e2efe9); color: var(--acento-texto, #155e43);
+}
+.conta-alerta.alerta-vencida { background: #fde8e6; color: var(--vermelho, #b42318); }
+.conta-alerta.alerta-vencendo { background: #fef3c7; color: #92400e; }
+.conta-alerta.alerta-agendada { background: #e0e7ff; color: #3730a3; }
+.contas-pagar-lista { display: grid; gap: 10px; margin-top: 8px; }
+.contas-pagar-card .conta-pagar { padding: 12px; }
+.agendar-form { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px; background: var(--fundo, #f4f2ec); border-radius: 8px; }
+.agendar-form input[type="date"] { min-height: 44px; padding: 8px; border: 1px solid var(--linha-forte, #d4cec0); border-radius: 8px; font-size: 16px; }
+.conta-badge.alerta-vencendo { background: #fef3c7; color: #92400e; }
+.conta-badge.alerta-agendada { background: #e0e7ff; color: #3730a3; }
+@media (max-width: 720px) {
+  .conta-pagar { flex-direction: column; }
+  .conta-pagar .conta-valor-lado { align-items: stretch; }
+  .conta-pagar .acoes-linha { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .conta-pagar .acoes-linha .btn { justify-content: center; width: 100%; }
+  .agendar-form { width: 100%; }
+}
