@@ -132,8 +132,15 @@ function montarCategorias(stats) {
 
 
 // ---- Contas a pagar na tela inicial ----
-function hojeISO() { return new Date().toISOString().slice(0, 10); }
-function em3diasISO() { const d = new Date(); d.setDate(d.getDate() + 3); return d.toISOString().slice(0, 10); }
+function hojeISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function em3diasISO() {
+  const d = new Date();
+  d.setDate(d.getDate() + 3);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 function fmtDataConta(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
 
 function montarContasPagar(contas) {

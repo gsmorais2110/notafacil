@@ -25,9 +25,14 @@ function statusLabel(s) {
   return (STATUS.find(([v]) => v === s) || [s, s])[1];
 }
 
+function hojeLocalISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 function contaVencida(c) {
   if (c.status !== 'aberta' || !c.vencimento) return false;
-  return c.vencimento < new Date().toISOString().slice(0, 10);
+  return c.vencimento < hojeLocalISO();
 }
 
 export async function renderContas(main) {

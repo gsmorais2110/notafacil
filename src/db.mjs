@@ -9,6 +9,16 @@ function agoraISO() {
   return new Date().toISOString();
 }
 
+// Data de hoje no fuso do Brasil (America/Sao_Paulo), no formato AAAA-MM-DD.
+function hojeBrasilISO() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 function jsonSeguro(texto, padrao) {
   try {
     const valor = typeof texto === 'string' ? JSON.parse(texto) : texto;
@@ -888,7 +898,7 @@ export async function listarContas(db, filtros = {}, empresaId = null) {
   );
 
   const contas = rows.map(contaDaLinha);
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeBrasilISO();
   const abertas = contas.filter((c) => c.status === 'aberta');
   const resumo = {
     total: contas.length,

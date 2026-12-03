@@ -136,6 +136,51 @@ export function dataISO(valor) {
   return '';
 }
 
+// Le a data como ela foi impressa no documento brasileiro (DD/MM/AAAA),
+// aceitando texto ao redor (hora, rotulos) e ignorando o que a IA "converteu".
+// Isso evita o modelo trocar dia e mes (ex.: 01/12/2026 virar 2026-01-12).
+export function dataDoTextoOriginal(valor) {
+  if (!valor) return '';
+  const s = String(valor).trim();
+
+  let m = s.match(/(?:^|\D)(\d{4})-(\d{2})-(\d{2})(?:\D|$)/);
+  if (m) return montarData(Number(m[1]), Number(m[2]), Number(m[3]));
+
+  m = s.match(/(?:^|\D)(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})(?:\D|$)/);
+  if (m) {
+    let ano = Number(m[3]);
+    if (ano < 100) ano += 2000;
+    return montarData(ano, Number(m[2]), Number(m[1]));
+  }
+
+  return '';
+}
+
+// A chave de acesso da NF-e/NFC-e (44 digitos) carrega AAMM nas posicoes 3-6.
+// Quando a chave e valida, ela serve de ancora para corrigir mes/ano da data.
+function chaveValida(chave) {
+  const k = String(chave || '').replace(/\D/g, '');
+  if (k.length !== 44) return false;
+  let peso = 2;
+  let soma = 0;
+  for (let i = 42; i >= 0; i -= 1) {
+    soma += Number(k[i]) * peso;
+    peso = peso === 9 ? 2 : peso + 1;
+  }
+  const resto = soma % 11;
+  const dv = resto < 2 ? 0 : 11 - resto;
+  return Number(k[43]) === dv;
+}
+
+export function dataDaChave(chave, diaSugerido) {
+  const k = String(chave || '').replace(/\D/g, '');
+  if (!chaveValida(k)) return '';
+  const ano = 2000 + Number(k.slice(2, 4));
+  const mes = Number(k.slice(4, 6));
+  const dia = Number(String(diaSugerido || '').slice(8, 10)) || 1;
+  return montarData(ano, mes, dia) || montarData(ano, mes, 1);
+}
+
 export function normalizarBusca(texto) {
   return String(texto || '')
     .normalize('NFD')
@@ -205,7 +250,17 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
       Math.round(itens.reduce((soma, item) => soma + item.valor_total, 0) * 100) / 100;
   }
 
-  let data = dataISO(e.data_emissao ?? e.data ?? e.dataEmissao);
+  // Prefere a data exatamente como impressa no documento (DD/MM/AAAA).
+  // A conversao feita pela IA pode trocar dia e mes em datas ambiguas.
+  const chaveAcesso = limparTexto(
+    e.chave_acesso ?? e.chaveAcesso ?? e.chave,
+    60
+  ).replace(/\s/g, '');
+  let data =
+    dataDoTextoOriginal(e.data_emissao_original ?? e.data_original ?? e.data_texto) ||
+    dataISO(e.data_emissao ?? e.data ?? e.dataEmissao);
+  const dataPelaChave = dataDaChave(chaveAcesso, data);
+  if (dataPelaChave) data = dataPelaChave;
   if (!data) {
     data = opcoes.dataPadrao || dataISO(new Date());
     if (opcoes.origem === 'ia') {
@@ -232,14 +287,18 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
 
   // Vencimento da conta/duplicata. Se nao houver, usa null e quem cria a conta
   // cai na data de emissao. Tambem olhamos a primeira duplicata.
-  let vencimento = dataISO(e.vencimento ?? e.data_vencimento ?? e.vencimento_data);
+  let vencimento =
+    dataDoTextoOriginal(e.vencimento_original ?? e.vencimento_texto) ||
+    dataISO(e.vencimento ?? e.data_vencimento ?? e.vencimento_data);
   const duplicatasBrutas = Array.isArray(e.duplicatas) ? e.duplicatas : [];
   const duplicatas = duplicatasBrutas
     .map((d) => (d && typeof d === 'object' ? d : null))
     .filter(Boolean)
     .map((d) => ({
       numero: limparTexto(d.numero ?? d.numero_duplicata, 40),
-      vencimento: dataISO(d.vencimento ?? d.data_vencimento),
+      vencimento:
+        dataDoTextoOriginal(d.vencimento_original ?? d.vencimento_texto) ||
+        dataISO(d.vencimento ?? d.data_vencimento),
       valor: numero(d.valor ?? d.valor_total, 0),
     }))
     .slice(0, 50);
@@ -254,7 +313,7 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     ),
     numero: limparTexto(e.numero ?? e.numero_nota, 40),
     serie: limparTexto(e.serie, 20),
-    chave_acesso: limparTexto(e.chave_acesso ?? e.chaveAcesso ?? e.chave, 60).replace(/\s/g, ''),
+    chave_acesso: chaveAcesso,
     data_emissao: data,
     valor_total: valorTotal,
     forma_pagamento: limparTexto(e.forma_pagamento ?? e.pagamento, 60),

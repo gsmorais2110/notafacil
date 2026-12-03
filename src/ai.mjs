@@ -46,7 +46,9 @@ Analise a imagem e devolva SOMENTE um objeto JSON válido, sem markdown e sem ex
 
 Regras:
 - Nunca invente dados. Se um campo não existir ou estiver ilegível, use null para texto e 0 para número.
-- Datas no formato AAAA-MM-DD.
+- ATENÇÃO ÀS DATAS: documentos brasileiros usam DD/MM/AAAA (dia/mês/ano), NUNCA MM/DD/AAAA. Exemplo: "01/12/2026" é 1º de dezembro de 2026 e deve virar "2026-12-01". Nunca troque o dia pelo mês.
+- Em "data_emissao_original" copie a data exatamente como está impressa (ex.: "01/12/26" ou "01/12/2026 21:12:43"), sem converter. Faça o mesmo em "vencimento_original" e em cada duplicata.
+- Datas convertidas no formato AAAA-MM-DD.
 - Valores monetários em reais, como número decimal (ex.: 12.34), sem "R$" e sem separador de milhar.
 - Extraia todos os produtos/serviços visíveis, com descrição, quantidade, unidade, valor unitário e valor total.
 - Capture ICMS, IPI, PIS, COFINS, ISS e o total de tributos quando aparecerem. Se houver "valor aproximado dos tributos", use esse valor em total.
@@ -64,13 +66,15 @@ Formato exato:
   "serie": string | null,
   "chave_acesso": string | null,
   "data_emissao": "AAAA-MM-DD" | null,
+  "data_emissao_original": string | null,
   "valor_total": number,
   "forma_pagamento": string | null,
   "categoria": string | null,
   "vencimento": "AAAA-MM-DD" | null,
+  "vencimento_original": string | null,
   "destinatario": { "nome": string | null, "cnpj": string | null },
   "duplicatas": [
-    { "numero": string | null, "vencimento": "AAAA-MM-DD" | null, "valor": number }
+    { "numero": string | null, "vencimento": "AAAA-MM-DD" | null, "vencimento_original": string | null, "valor": number }
   ],
   "itens": [
     {
