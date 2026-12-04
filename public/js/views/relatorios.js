@@ -1,4 +1,4 @@
-import { api, CATEGORIAS, esc, fmtMesLongo, fmtMoeda, icon, TIPOS } from '../comum.js';
+import { api, CATEGORIAS, esc, fmtData, fmtMesLongo, fmtMoeda, hojeISO, icon, TIPOS, toast } from '../comum.js';
 import { estado } from '../estado.js';
 
 const STATUS = [
@@ -6,6 +6,54 @@ const STATUS = [
   ['pendente', 'Para conferir'],
   ['conferida', 'Conferidas'],
 ];
+
+const CONTA_STATUS = {
+  aberta: 'Em aberto',
+  paga: 'Paga',
+  recebida: 'Recebida',
+  cancelada: 'Cancelada',
+};
+
+// Mantido fora da tela para o relatório não sumir ao mexer nos filtros.
+const rel = {
+  de: '',
+  ate: '',
+  empresaId: '',
+  fotos: true,
+  dados: null,
+  empresas: [],
+};
+
+function primeiroDiaMes() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+function fmtCnpj(valor) {
+  const d = String(valor || '').replace(/\D/g, '');
+  if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  return d;
+}
+
+function fmtDataHora(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function fmtPeriodo(de, ate) {
+  if (de && ate) return `${fmtData(de)} a ${fmtData(ate)}`;
+  if (de) return `A partir de ${fmtData(de)}`;
+  if (ate) return `Até ${fmtData(ate)}`;
+  return 'Todas as datas';
+}
 
 function opcoes(lista, selecionado) {
   return lista
@@ -31,6 +79,177 @@ function graficoBarras(itens, formatar, destaque = -1) {
     </div>`;
 }
 
+function itensResumo(nota) {
+  const descricoes = (nota.itens || []).map((i) => i.descricao).filter(Boolean);
+  if (!descricoes.length) return '—';
+  const texto = descricoes.slice(0, 4).join(', ');
+  return descricoes.length > 4 ? `${texto}…` : texto;
+}
+
+function tabelaResumo(titulo, itens, total) {
+  return `
+    <table class="rel-mini">
+      <thead><tr><th>${esc(titulo)}</th><th class="num">Qtd.</th><th class="num">Valor</th></tr></thead>
+      <tbody>
+        ${
+          itens.length
+            ? itens
+                .map(
+                  (i) =>
+                    `<tr><td>${esc(i.chave)}</td><td class="num">${i.qtd}</td><td class="num">${fmtMoeda(i.total)}</td></tr>`
+                )
+                .join('')
+            : '<tr><td colspan="3" class="vazio-linha">Sem dados.</td></tr>'
+        }
+      </tbody>
+      <tfoot><tr><td>Total</td><td class="num">${itens.reduce((s, i) => s + i.qtd, 0)}</td><td class="num">${fmtMoeda(total)}</td></tr></tfoot>
+    </table>`;
+}
+
+function relatorioHtml(dados, fotos) {
+  const empresa = dados.empresa || {};
+  const t = dados.total || {};
+  const notas = dados.notas || [];
+  const periodo = fmtPeriodo(dados.filtros?.de || rel.de, dados.filtros?.ate || rel.ate);
+  const comFoto = fotos && notas.some((n) => n.foto_url || n.thumb_url);
+
+  return `
+    <article class="relatorio-impressao" id="relatorio-contabil">
+      <div class="rel-acoes no-print">
+        <button class="btn btn-primario" type="button" data-imprimir>${icon('baixar', 18)} Imprimir / Salvar PDF</button>
+        <span class="campo-dica">Na janela de impressão escolha "Salvar como PDF". As fotos já vão anexadas.</span>
+      </div>
+
+      <header class="rel-cabecalho">
+        <div>
+          <h1>Relatório de notas fiscais</h1>
+          <p class="rel-empresa">${esc(empresa.nome || 'Todas as empresas')}${empresa.cnpj ? ` · CNPJ ${esc(fmtCnpj(empresa.cnpj))}` : ''}</p>
+        </div>
+        <div class="rel-cabecalho-lado">
+          <span>Período</span><strong>${esc(periodo)}</strong>
+          <span>Emitido em</span><strong>${fmtDataHora(dados.gerado_em)}</strong>
+        </div>
+      </header>
+
+      <section class="rel-totais">
+        <div><span>Notas</span><strong>${t.qtd || 0}</strong></div>
+        <div><span>Valor total</span><strong>${fmtMoeda(t.total)}</strong></div>
+        <div><span>Tributos</span><strong>${fmtMoeda(t.tributos)}</strong></div>
+        <div><span>Média por nota</span><strong>${fmtMoeda(t.media)}</strong></div>
+        <div><span>Conferidas</span><strong>${t.conferidas || 0}</strong></div>
+        <div><span>Para conferir</span><strong>${t.pendentes || 0}</strong></div>
+      </section>
+
+      <section class="rel-resumos">
+        ${tabelaResumo('Por categoria', dados.porCategoria || [], t.total)}
+        ${tabelaResumo('Por forma de pagamento', dados.porFormaPagamento || [], t.total)}
+        ${tabelaResumo('Por tipo de documento', dados.porTipo || [], t.total)}
+      </section>
+
+      <section class="rel-notas">
+        <h2>Notas do período (${notas.length})</h2>
+        ${
+          dados.truncado
+            ? '<p class="rel-aviso">Mostrando as primeiras 1.000 notas. Reduza o período para o relatório completo.</p>'
+            : ''
+        }
+        <div class="rel-tabela-scroll">
+          <table class="rel-tabela">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Emitente / CNPJ</th>
+                <th>Documento</th>
+                <th>Categoria</th>
+                <th>Pagamento</th>
+                <th>Conta</th>
+                <th class="num">Valor</th>
+                <th class="num">Tributos</th>
+                <th>Itens</th>
+                ${comFoto ? '<th class="foto-col">Foto</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                notas.length
+                  ? notas
+                      .map((n) => {
+                        const foto = n.thumb_url || n.foto_url;
+                        return `
+                <tr>
+                  <td class="agora">${fmtData(n.data_emissao)}${n.conferida ? '' : '<small class="a-conferir">a conferir</small>'}</td>
+                  <td>
+                    <strong>${esc(n.emitente_nome || '—')}</strong>
+                    <small>${esc(fmtCnpj(n.emitente_cnpj) || '—')}</small>
+                  </td>
+                  <td>
+                    <span>${esc(n.tipo_documento || '—')} ${n.numero ? `nº ${esc(n.numero)}` : ''}</span>
+                    ${n.serie ? `<small>Série ${esc(n.serie)}</small>` : ''}
+                    ${n.chave_acesso ? `<small class="chave">${esc(n.chave_acesso)}</small>` : ''}
+                  </td>
+                  <td>${esc(n.categoria || '—')}</td>
+                  <td>${esc(n.forma_pagamento || '—')}</td>
+                  <td>${esc(CONTA_STATUS[n.conta_status] || '—')}</td>
+                  <td class="num">${fmtMoeda(n.valor_total)}</td>
+                  <td class="num">${fmtMoeda(n.tributos_total)}</td>
+                  <td class="itens-col">${esc(itensResumo(n))}</td>
+                  ${
+                    comFoto
+                      ? `<td class="foto-col">${
+                          foto
+                            ? `<a href="${esc(n.foto_url || foto)}" target="_blank" rel="noopener"><img src="${esc(foto)}" alt="Foto da nota ${esc(n.numero || n.id)}" /></a>`
+                            : '<span class="sem-foto">—</span>'
+                        }</td>`
+                      : ''
+                  }
+                </tr>`;
+                      })
+                      .join('')
+                  : `<tr><td colspan="${comFoto ? 10 : 9}" class="vazio-linha">Nenhuma nota no período.</td></tr>`
+              }
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="6">Total (${t.qtd || 0} notas)</td>
+                <td class="num">${fmtMoeda(t.total)}</td>
+                <td class="num">${fmtMoeda(t.tributos)}</td>
+                <td colspan="${comFoto ? 2 : 1}"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+
+      ${
+        comFoto
+          ? `<section class="rel-anexos">
+              <h2>Anexos — fotos das notas</h2>
+              <div class="rel-fotos">
+                ${notas
+                  .filter((n) => n.foto_url || n.thumb_url)
+                  .map(
+                    (n) => `
+                  <figure class="rel-foto">
+                    <figcaption>
+                      <strong>${fmtData(n.data_emissao)} · ${esc(n.emitente_nome || 'Nota')}</strong>
+                      <span>${n.numero ? `Nº ${esc(n.numero)} · ` : ''}${fmtMoeda(n.valor_total)}</span>
+                    </figcaption>
+                    <img src="${esc(n.foto_url || n.thumb_url)}" alt="Foto da nota ${esc(n.numero || n.id)}" />
+                  </figure>`
+                  )
+                  .join('')}
+              </div>
+            </section>`
+          : ''
+      }
+
+      <footer class="rel-assinatura">
+        <div>Conferido por: ______________________________</div>
+        <div>Data: ____ / ____ / ________</div>
+      </footer>
+    </article>`;
+}
+
 export async function renderRelatorios(main) {
   const filtros = { ...estado.filtros };
   const query = () => {
@@ -40,6 +259,18 @@ export async function renderRelatorios(main) {
     }
     return p.toString();
   };
+
+  if (!rel.de) rel.de = filtros.de || primeiroDiaMes();
+  if (!rel.ate) rel.ate = filtros.ate || hojeISO();
+
+  if (estado.admin && !rel.empresas.length) {
+    try {
+      const resposta = await api('/api/empresas');
+      rel.empresas = resposta.empresas || [];
+    } catch {
+      rel.empresas = [];
+    }
+  }
 
   const pintar = async () => {
     const qs = query();
@@ -55,19 +286,57 @@ export async function renderRelatorios(main) {
     const porMes = (dados.porMes || []).map((m) => ({ rotulo: fmtMesLongo(m.chave), total: m.total, qtd: m.qtd }));
     const porCategoria = (dados.porCategoria || []).map((m) => ({ rotulo: m.chave, total: m.total, qtd: m.qtd }));
     const porTipo = (dados.porTipo || []).map((m) => ({ rotulo: m.chave, total: m.total, qtd: m.qtd }));
-
     const csvHref = `/api/exportar.csv${qs ? `?${qs}` : ''}`;
+
+    const seletorEmpresa = estado.admin
+      ? `<div class="campo">
+          <label>Empresa</label>
+          <select data-rel-empresa>
+            <option value="">Todas as empresas</option>
+            ${rel.empresas
+              .map(
+                (e) =>
+                  `<option value="${e.id}" ${String(e.id) === String(rel.empresaId) ? 'selected' : ''}>${esc(e.nome || `Empresa ${e.id}`)}</option>`
+              )
+              .join('')}
+          </select>
+        </div>`
+      : '';
 
     main.innerHTML = `
       <div class="pagina relatorios">
         <div class="cabecalho-pagina">
           <div>
             <h1>Relatórios</h1>
-            <p class="subtitulo">Filtre as notas e veja o resumo. Exporte em CSV.</p>
+            <p class="subtitulo">Resumo das notas, relatório para contabilidade e exportação.</p>
           </div>
           <div class="acoes">
             <a class="btn btn-secundario" href="${csvHref}" download>${icon('baixar', 18)} Exportar CSV</a>
           </div>
+        </div>
+
+        <section class="card relatorio-config">
+          <div class="relatorio-config-topo">
+            <div>
+              <h2>Relatório para contabilidade</h2>
+              <p class="subtitulo">Notas detalhadas, totais por categoria e forma de pagamento, com as fotos anexadas no fim. Imprima ou salve em PDF e envie ao escritório.</p>
+            </div>
+          </div>
+          <form class="filtros-rel" data-form-rel>
+            ${seletorEmpresa}
+            <div class="campo"><label>De</label><input type="date" data-rel-de value="${esc(rel.de)}" /></div>
+            <div class="campo"><label>Até</label><input type="date" data-rel-ate value="${esc(rel.ate)}" /></div>
+            <div class="campo campo-fotos">
+              <label class="check-linha"><input type="checkbox" data-rel-fotos ${rel.fotos ? 'checked' : ''} /> Anexar fotos das notas</label>
+            </div>
+            <div class="campo campo-acao">
+              <button class="btn btn-primario" type="submit" data-gerar-relatorio>${icon('lista', 17)} Gerar relatório</button>
+            </div>
+          </form>
+        </section>
+
+        <div data-rel-resultado>
+          ${rel.dados ? relatorioHtml(rel.dados, rel.fotos) : ''}
         </div>
 
         <section class="card">
@@ -113,7 +382,57 @@ export async function renderRelatorios(main) {
       for (const k of ['busca', 'mes', 'categoria', 'status', 'tipo', 'de', 'ate']) filtros[k] = '';
       pintar();
     });
+
+    ligarRelatorio();
   };
+
+  async function gerarRelatorio(botao) {
+    const de = main.querySelector('[data-rel-de]')?.value || '';
+    const ate = main.querySelector('[data-rel-ate]')?.value || '';
+    rel.de = de;
+    rel.ate = ate;
+    rel.fotos = Boolean(main.querySelector('[data-rel-fotos]')?.checked);
+    if (estado.admin) rel.empresaId = main.querySelector('[data-rel-empresa]')?.value || '';
+
+    if (de && ate && de > ate) {
+      toast('A data inicial não pode ser depois da data final.', 'erro');
+      return;
+    }
+
+    const p = new URLSearchParams();
+    if (de) p.set('de', de);
+    if (ate) p.set('ate', ate);
+    if (estado.admin && rel.empresaId) p.set('empresa_id', rel.empresaId);
+
+    if (botao) botao.disabled = true;
+    try {
+      rel.dados = await api(`/api/relatorios/contabil?${p.toString()}`);
+      const alvo = main.querySelector('[data-rel-resultado]');
+      alvo.innerHTML = relatorioHtml(rel.dados, rel.fotos);
+      ligarRelatorio();
+      alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (erro) {
+      toast(erro.message || 'Não foi possível gerar o relatório.', 'erro');
+    } finally {
+      if (botao) botao.disabled = false;
+    }
+  }
+
+  function ligarRelatorio() {
+    const formRel = main.querySelector('[data-form-rel]');
+    if (formRel && !formRel.dataset.ligado) {
+      formRel.dataset.ligado = '1';
+      formRel.addEventListener('submit', (e) => {
+        e.preventDefault();
+        gerarRelatorio(formRel.querySelector('[data-gerar-relatorio]'));
+      });
+    }
+    main.querySelectorAll('[data-imprimir]').forEach((botao) => {
+      if (botao.dataset.ligado) return;
+      botao.dataset.ligado = '1';
+      botao.addEventListener('click', () => window.print());
+    });
+  }
 
   await pintar();
 }

@@ -687,6 +687,91 @@ export async function relatorio(db, filtros = {}, empresaId = null) {
   };
 }
 
+// Relatorio completo para o escritorio de contabilidade: cabecalho por nota,
+// totais e links assinados das fotos (para anexar/imprimir junto).
+export async function relatorioContabil(db, filtros = {}, empresaId = null) {
+  const where = montarWhere(filtros, empresaId);
+  const { rows } = await db.consultar(
+    `SELECT n.*,
+            (SELECT c.status FROM notafacil_contas c WHERE c.nota_id = n.id ORDER BY c.id LIMIT 1) AS conta_status,
+            (SELECT c.tipo FROM notafacil_contas c WHERE c.nota_id = n.id ORDER BY c.id LIMIT 1) AS conta_tipo,
+            (SELECT c.pago_em FROM notafacil_contas c WHERE c.nota_id = n.id ORDER BY c.id LIMIT 1) AS conta_pago_em
+       FROM notafacil_notas n
+       ${where.sql}
+      ORDER BY n.data_emissao ASC, n.id ASC
+      LIMIT 1000`,
+    where.params
+  );
+
+  const arquivos = [];
+  for (const linha of rows) {
+    if (linha.foto_arquivo) arquivos.push(linha.foto_arquivo);
+    if (linha.thumb_arquivo) arquivos.push(linha.thumb_arquivo);
+  }
+  let assinadas = null;
+  if (arquivos.length) {
+    try {
+      assinadas = await assinarImagens([...new Set(arquivos)]);
+    } catch {
+      assinadas = null;
+    }
+  }
+
+  const notas = rows.map((linha) => {
+    const nota = notaDaLinha(linha, true, assinadas);
+    nota.conta_status = linha.conta_status || '';
+    nota.conta_tipo = linha.conta_tipo || '';
+    nota.conta_pago_em = linha.conta_pago_em || '';
+    return nota;
+  });
+
+  let somaTotal = 0;
+  let somaTributos = 0;
+  let conferidas = 0;
+  const categorias = new Map();
+  const formas = new Map();
+  const tipos = new Map();
+
+  const acumular = (mapa, chave, valor) => {
+    const rotulo = String(chave || '').trim() || 'Não informado';
+    const atual = mapa.get(rotulo) || { chave: rotulo, qtd: 0, total: 0 };
+    atual.qtd += 1;
+    atual.total += valor;
+    mapa.set(rotulo, atual);
+  };
+
+  for (const nota of notas) {
+    somaTotal += nota.valor_total;
+    somaTributos += nota.tributos_total;
+    if (nota.conferida) conferidas += 1;
+    acumular(categorias, nota.categoria, nota.valor_total);
+    acumular(formas, nota.forma_pagamento, nota.valor_total);
+    acumular(tipos, nota.tipo_documento, nota.valor_total);
+  }
+
+  const lista = (mapa) =>
+    [...mapa.values()]
+      .map((item) => ({ ...item, total: round2(item.total) }))
+      .sort((a, b) => b.total - a.total);
+
+  return {
+    gerado_em: agoraISO(),
+    truncado: rows.length >= 1000,
+    total: {
+      qtd: notas.length,
+      total: round2(somaTotal),
+      tributos: round2(somaTributos),
+      media: notas.length ? round2(somaTotal / notas.length) : 0,
+      conferidas,
+      pendentes: notas.length - conferidas,
+    },
+    porCategoria: lista(categorias),
+    porFormaPagamento: lista(formas),
+    porTipo: lista(tipos),
+    notas,
+  };
+}
+
 let cacheConfig = { valor: null, expiraEm: 0 };
 const TTL_CONFIG = 30000;
 

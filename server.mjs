@@ -19,6 +19,7 @@ import {
   todasNotas,
   estatisticas,
   relatorio,
+  relatorioContabil,
   lerConfig,
   gravarConfig,
   apagarConfig,
@@ -962,6 +963,34 @@ async function rotear(req, res) {
 
   if (caminho === '/api/relatorios' && metodo === 'GET') {
     responderJson(res, 200, await relatorio(db, filtrosDaUrl(url), escopo));
+    return;
+  }
+
+  // Relatorio para o escritorio de contabilidade. Empresa: so a propria.
+  // Admin: pode escolher a empresa; sem escolha, considera todas.
+  if (caminho === '/api/relatorios/contabil' && metodo === 'GET') {
+    limitarAcao(req, limitadorAcoes, 'relatorio-contabil');
+    const filtros = filtrosDaUrl(url);
+    let empresaRelatorio = escopo;
+    if (req.admin) {
+      const escolhida = Number(url.searchParams.get('empresa_id'));
+      if (Number.isFinite(escolhida) && escolhida > 0) {
+        const empresa = await obterEmpresa(db, escolhida);
+        if (!empresa) throw new HttpError(404, 'Empresa não encontrada.');
+        empresaRelatorio = escolhida;
+      }
+    }
+    const empresa = empresaRelatorio ? await obterEmpresa(db, empresaRelatorio) : null;
+    const dados = await relatorioContabil(db, filtros, empresaRelatorio);
+    responderJson(res, 200, {
+      ...dados,
+      empresa: {
+        id: empresaRelatorio ?? null,
+        nome: empresa?.nome || '',
+        cnpj: String(empresa?.cnpj || '').replace(/\D/g, ''),
+      },
+      filtros,
+    });
     return;
   }
 

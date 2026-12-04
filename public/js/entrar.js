@@ -33,6 +33,7 @@
             }
             primeiroAcesso = !dados.tem_senha;
             if (primeiroAcesso) {
+              modoEmpresa(false);
               titulo.textContent = 'Crie sua senha';
               subtitulo.textContent = 'É o primeiro acesso. Defina uma senha para proteger as notas.';
               rotulo.textContent = 'Criar senha e entrar';
@@ -107,6 +108,12 @@
           formEmpresa.hidden = !ativo;
           abaEmpresa.classList.toggle('ativa', ativo);
           abaAdmin.classList.toggle('ativa', !ativo);
+          if (!primeiroAcesso) {
+            titulo.textContent = 'Entrar';
+            subtitulo.textContent = ativo
+              ? 'Acesse com o e-mail e a senha da sua empresa.'
+              : 'Digite a senha de administrador.';
+          }
           mostrarErro('');
         }
         abaAdmin.addEventListener('click', function () { modoEmpresa(false); });
@@ -138,4 +145,7 @@
             btn.disabled = false;
           }
         });
+
+        // Login principal: empresa. O administrador fica na segunda aba.
+        modoEmpresa(true);
       })();

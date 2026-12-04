@@ -175,19 +175,19 @@
 
       <main class="cartao">
         <h1 id="titulo">Entrar</h1>
-        <p class="subtitulo" id="subtitulo">Digite a senha para abrir suas notas.</p>
+        <p class="subtitulo" id="subtitulo">Acesse com o e-mail e a senha da sua empresa.</p>
 
         <p class="erro" id="erro" role="alert"></p>
 
         <div class="abas" role="tablist">
-          <button type="button" class="aba ativa" id="aba-admin" role="tab">Administrador</button>
-          <button type="button" class="aba" id="aba-empresa" role="tab">Empresa</button>
+          <button type="button" class="aba ativa" id="aba-empresa" role="tab">Empresa</button>
+          <button type="button" class="aba" id="aba-admin" role="tab">Administrador</button>
         </div>
 
-        <form id="form-empresa" novalidate hidden>
+        <form id="form-empresa" novalidate>
           <div class="campo">
             <label for="emp-email">E-mail da empresa</label>
-            <input id="emp-email" name="email" type="email" autocomplete="username" required />
+            <input id="emp-email" name="email" type="email" autocomplete="username" autofocus required />
           </div>
           <div class="campo">
             <label for="emp-senha">Senha</label>
@@ -197,11 +197,11 @@
           <p class="dica" style="margin-top:10px"><a href="/cadastro">Não tem empresa? Cadastre-se grátis</a></p>
         </form>
 
-        <form id="form" novalidate>
+        <form id="form" novalidate hidden>
           <div class="campo">
             <label for="senha">Senha</label>
             <div class="campo-senha">
-              <input id="senha" name="senha" type="password" autocomplete="current-password" required autofocus />
+              <input id="senha" name="senha" type="password" autocomplete="current-password" required />
               <button class="ver" type="button" id="ver" aria-label="Mostrar senha">Mostrar</button>
             </div>
             <p class="dica" id="dica-senha" hidden>Use pelo menos 8 caracteres. Guarde bem: ela protege suas notas.</p>

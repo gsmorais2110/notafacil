@@ -1345,3 +1345,110 @@
 
 .grafico-valor { font-size: 0.82rem; font-variant-numeric: tabular-nums; color: var(--tinta-2); text-align: right; white-space: nowrap; }
 
+
+/* Relatorio para contabilidade -------------------------------------------- */
+.relatorio-config { margin-bottom: 16px; }
+.relatorio-config-topo { margin-bottom: 4px; }
+.relatorio-config-topo h2 { margin-bottom: 4px; }
+.campo-fotos .check-linha {
+  display: flex; align-items: center; gap: 8px; min-height: 40px;
+  font-weight: 600; font-size: 0.82rem; cursor: pointer;
+}
+.campo-fotos input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--acento); }
+
+.relatorio-impressao {
+  margin: 8px 0 20px;
+  padding: 28px 30px;
+  background: #fff;
+  border: 1px solid var(--linha);
+  border-radius: 14px;
+  box-shadow: var(--sombra);
+  color: #1e1c17;
+}
+.rel-acoes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.rel-acoes .campo-dica { margin: 0; }
+
+.rel-cabecalho {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 20px;
+  padding-bottom: 16px; border-bottom: 2px solid #1e1c17;
+}
+.rel-cabecalho h1 { margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -0.02em; }
+.rel-empresa { margin: 0; color: #4b463d; font-size: 0.9rem; }
+.rel-cabecalho-lado { text-align: right; display: grid; gap: 2px; font-size: 0.78rem; }
+.rel-cabecalho-lado span { color: #777065; }
+.rel-cabecalho-lado strong { margin-bottom: 6px; }
+
+.rel-totais {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px;
+  margin: 18px 0; background: #e3ded2; border: 1px solid #e3ded2; border-radius: 10px; overflow: hidden;
+}
+.rel-totais > div { background: #fbfaf6; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.rel-totais span { font-size: 0.72rem; color: #777065; }
+.rel-totais strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+
+.rel-resumos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px; }
+.rel-mini { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+.rel-mini th, .rel-mini td { padding: 6px 8px; border-bottom: 1px solid #e3ded2; text-align: left; }
+.rel-mini thead th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; color: #777065; border-bottom: 1.5px solid #1e1c17; }
+.rel-mini tfoot td { font-weight: 700; border-top: 1.5px solid #1e1c17; border-bottom: 0; }
+.rel-mini .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vazio-linha { text-align: center; color: #777065; padding: 12px; }
+
+.rel-notas h2, .rel-anexos h2 { font-size: 1rem; margin: 0 0 10px; }
+.rel-aviso { color: var(--ambar); font-size: 0.8rem; margin: 0 0 8px; }
+.rel-tabela-scroll { overflow-x: auto; }
+.rel-tabela { width: 100%; border-collapse: collapse; font-size: 0.76rem; }
+.rel-tabela th, .rel-tabela td { padding: 7px 8px; border-bottom: 1px solid #e3ded2; text-align: left; vertical-align: top; }
+.rel-tabela thead th { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.03em; color: #777065; border-bottom: 1.5px solid #1e1c17; white-space: nowrap; }
+.rel-tabela tbody tr:nth-child(even) { background: #fbfaf6; }
+.rel-tabela td strong { display: block; font-weight: 600; }
+.rel-tabela td small { display: block; color: #777065; font-size: 0.68rem; }
+.rel-tabela .chave { word-break: break-all; }
+.rel-tabela .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rel-tabela .agora { white-space: nowrap; }
+.rel-tabela .itens-col { max-width: 180px; color: #4b463d; }
+.rel-tabela tfoot td { font-weight: 700; border-top: 1.5px solid #1e1c17; border-bottom: 0; padding-top: 10px; }
+.rel-tabela .foto-col { width: 76px; text-align: center; }
+.rel-tabela .foto-col img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid #e3ded2; display: block; }
+.rel-tabela .sem-foto { color: #b0a99c; }
+
+.rel-anexos { margin-top: 26px; padding-top: 18px; border-top: 2px solid #1e1c17; }
+.rel-fotos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.rel-foto { margin: 0; border: 1px solid #e3ded2; border-radius: 8px; overflow: hidden; background: #fbfaf6; break-inside: avoid; page-break-inside: avoid; }
+.rel-foto figcaption { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; font-size: 0.76rem; }
+.rel-foto figcaption span { color: #777065; font-size: 0.7rem; }
+.rel-foto img { width: 100%; max-height: 340px; object-fit: contain; background: #fff; display: block; }
+
+.rel-assinatura {
+  display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+  margin-top: 30px; padding-top: 14px; border-top: 1px solid #e3ded2; font-size: 0.8rem; color: #4b463d;
+}
+
+@media (max-width: 820px) {
+  .relatorio-impressao { padding: 20px 16px; }
+  .rel-cabecalho { flex-direction: column; }
+  .rel-cabecalho-lado { text-align: left; }
+  .rel-totais { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rel-resumos { grid-template-columns: 1fr; }
+  .rel-fotos { grid-template-columns: 1fr; }
+  .rel-assinatura { flex-direction: column; gap: 10px; }
+}
+
+@media print {
+  @page { margin: 12mm; }
+  body { background: #fff !important; }
+  body * { visibility: hidden; }
+  .relatorio-impressao, .relatorio-impressao * { visibility: visible; }
+  .relatorio-impressao {
+    position: absolute; left: 0; top: 0; width: 100%;
+    margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none;
+  }
+  .relatorio-impressao .no-print { display: none !important; }
+  .rel-tabela-scroll { overflow: visible; }
+  .rel-tabela thead { display: table-header-group; }
+  .rel-tabela tr, .rel-foto { break-inside: avoid; page-break-inside: avoid; }
+  .rel-anexos { break-before: page; page-break-before: always; }
+  .rel-cabecalho { border-bottom-color: #000; }
+  .rel-tabela tbody tr:nth-child(even) { background: #f4f4f4 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+.rel-tabela .a-conferir { color: var(--ambar); font-style: normal; }
