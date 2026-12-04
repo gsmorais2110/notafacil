@@ -1817,3 +1817,137 @@ button, [role="button"], .chip, .botao-nova-mobile, .menu-botao, .sidebar-fechar
   .conta-pagar .acoes-linha .btn { justify-content: center; width: 100%; }
   .agendar-form { width: 100%; }
 }
+
+
+/* ================= Caixa manual ================= */
+.caixa-empresa { padding: 14px 18px; }
+.caixa-empresa .campo { max-width: 380px; }
+
+.caixa-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.caixa-form .campo-largo { grid-column: 1 / -1; }
+.caixa-form .campo-acao { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+
+.caixa-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.caixa-resumo {
+  display: grid;
+  gap: 0;
+  margin-top: 14px;
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.caixa-resumo-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--linha);
+}
+.caixa-resumo-linha:last-child { border-bottom: 0; }
+.caixa-resumo-linha > span { display: flex; flex-direction: column; min-width: 0; }
+.caixa-resumo-linha small { color: var(--fraco); font-size: 0.72rem; }
+.caixa-resumo-linha strong { white-space: nowrap; }
+.caixa-resumo-linha strong.entrada { color: var(--acento-texto); }
+.caixa-resumo-linha strong.saida { color: var(--vermelho); }
+.caixa-resumo-linha strong.total { font-size: 1.06rem; }
+
+.caixa-stats .stat strong.entrada { color: var(--acento-texto); }
+.caixa-stats .stat strong.saida { color: var(--vermelho); }
+.caixa-stats .stat.destaque { background: var(--acento-claro); }
+
+.caixa-subtitulo {
+  margin-top: 18px;
+  margin-bottom: 2px;
+  font-size: 0.92rem;
+  color: var(--tinta-2);
+}
+
+.caixa-mov-lista { display: grid; gap: 8px; margin-top: 8px; }
+.caixa-mov-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+  background: var(--superficie);
+}
+.caixa-mov-item.vinculada { opacity: 0.82; }
+.caixa-mov-item > div { display: flex; flex-direction: column; min-width: 0; }
+.caixa-mov-item small { color: var(--fraco); font-size: 0.72rem; }
+.caixa-mov-item em { font-size: 0.68rem; color: var(--vermelho); font-style: normal; }
+.caixa-mov-item > span { font-weight: 700; white-space: nowrap; }
+
+.lanc-lista { display: grid; gap: 8px; margin-top: 12px; }
+.lanc-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 10px;
+  background: var(--superficie);
+}
+.lanc-item > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lanc-item small { color: var(--fraco); font-size: 0.72rem; }
+.lanc-item > span { font-weight: 700; white-space: nowrap; }
+.lanc-item.entrada > span { color: var(--acento-texto); }
+.lanc-item.saida > span { color: var(--vermelho); }
+.btn-perigo-fantasma { color: var(--vermelho); }
+@media (hover: hover) and (pointer: fine) {
+  .btn-perigo-fantasma:hover { background: var(--vermelho-claro); }
+}
+
+.caixa-fechamento { border-color: var(--acento); }
+.caixa-fechamento > p { color: var(--tinta-2); margin: 8px 0 12px; }
+.caixa-fechamento > .campo { margin-bottom: 12px; }
+
+.caixa-historico { display: grid; gap: 8px; margin-top: 10px; }
+.caixa-hist-item {
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+  background: var(--superficie);
+  overflow: hidden;
+}
+.caixa-hist-item summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.caixa-hist-item summary::-webkit-details-marker { display: none; }
+.caixa-hist-dia { font-weight: 700; }
+.caixa-hist-info { color: var(--fraco); font-size: 0.75rem; flex: 1; }
+.caixa-hist-item summary > strong { white-space: nowrap; }
+.caixa-hist-corpo {
+  display: grid;
+  gap: 0;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--linha);
+}
+.caixa-hist-corpo .caixa-resumo-linha { padding: 7px 0; background: transparent; }
+.caixa-hist-corpo .campo-dica { margin-top: 8px; }
+
+@media (max-width: 720px) {
+  .caixa-form { grid-template-columns: 1fr; }
+  .caixa-mov-item { align-items: flex-start; flex-wrap: wrap; }
+  .caixa-mov-item em { flex-basis: 100%; }
+  .caixa-hist-info { display: none; }
+}

@@ -37,6 +37,15 @@ import {
   excluirConta,
   importarContasDasNotas,
   criarContaDaNotaIA,
+  caixaAberto,
+  obterCaixa,
+  listarCaixas,
+  abrirCaixa,
+  adicionarLancamento,
+  excluirLancamento,
+  resumoCaixa,
+  fecharCaixa,
+  hojeBrasilISO,
 } from './src/db.mjs';
 import { normalizarNota, normalizarBusca } from './src/normalizar.mjs';
 import {
@@ -316,6 +325,22 @@ async function cnpjDaEmpresa(empresaId) {
   if (!empresaId) return '';
   const empresa = await obterEmpresa(db, empresaId);
   return String(empresa?.cnpj || '').replace(/\D/g, '');
+}
+
+// Caixa sempre pertence a uma empresa. Admin precisa escolher qual; a empresa
+// logada só pode operar o próprio caixa.
+async function empresaDoCaixa(req, valor) {
+  if (!req.admin) {
+    if (!req.empresaId) throw new HttpError(403, 'Entre como empresa para usar o caixa.');
+    return { id: req.empresaId, por: 'empresa' };
+  }
+  const id = Number(valor);
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new HttpError(400, 'Escolha a empresa do caixa.');
+  }
+  const empresa = await obterEmpresa(db, id);
+  if (!empresa) throw new HttpError(404, 'Empresa não encontrada.');
+  return { id, por: 'admin' };
 }
 
 function filtrosDaUrl(url) {
@@ -834,6 +859,105 @@ async function rotear(req, res) {
       responderJson(res, 200, { ok: true });
       return;
     }
+  }
+
+  // ---- Caixa manual: abertura, lançamentos e fechamento ----
+  if (caminho === '/api/caixa' && metodo === 'GET') {
+    if (req.admin && !url.searchParams.get('empresa_id')) {
+      responderJson(res, 200, {
+        admin: true,
+        empresa_id: null,
+        empresas: await listarEmpresas(db),
+        aberto: null,
+        historico: [],
+        hoje: hojeBrasilISO(),
+      });
+      return;
+    }
+    const empresa = await empresaDoCaixa(req, req.admin ? url.searchParams.get('empresa_id') : req.empresaId);
+    const abertoBase = await caixaAberto(db, empresa.id);
+    const aberto = abertoBase ? await resumoCaixa(db, abertoBase) : null;
+    const dadosEmpresa = await obterEmpresa(db, empresa.id);
+    responderJson(res, 200, {
+      admin: Boolean(req.admin),
+      empresa_id: empresa.id,
+      empresa_nome: dadosEmpresa?.nome || '',
+      hoje: hojeBrasilISO(),
+      aberto,
+      historico: await listarCaixas(db, empresa.id, 40),
+      empresas: req.admin ? await listarEmpresas(db) : [],
+    });
+    return;
+  }
+
+  if (caminho === '/api/caixa/abrir' && metodo === 'POST') {
+    limitarAcao(req, limitadorAcoes, 'caixa-abrir');
+    const body = await lerJson(req, 16 * 1024);
+    const empresa = await empresaDoCaixa(req, body?.empresa_id);
+    const r = await abrirCaixa(db, empresa.id, body, empresa.por);
+    responderJson(res, r.jaAberto ? 200 : 201, {
+      ok: true,
+      ja_aberto: r.jaAberto,
+      caixa: await resumoCaixa(db, r.caixa),
+    });
+    return;
+  }
+
+  if (caminho === '/api/caixa/lancamentos' && metodo === 'POST') {
+    limitarAcao(req, limitadorAcoes, 'caixa-lancamento');
+    const body = await lerJson(req, 16 * 1024);
+    const empresa = await empresaDoCaixa(req, body?.empresa_id);
+    const aberto = body?.caixa_id
+      ? await obterCaixa(db, empresa.id, Number(body.caixa_id))
+      : await caixaAberto(db, empresa.id);
+    if (!aberto) throw new HttpError(404, 'Abra o caixa antes de lançar.');
+    let lancamento;
+    try {
+      lancamento = await adicionarLancamento(db, empresa.id, aberto.id, body);
+    } catch (erro) {
+      throw new HttpError(400, erro.message);
+    }
+    if (!lancamento) throw new HttpError(404, 'Caixa não encontrado.');
+    responderJson(res, 201, { ok: true, lancamento });
+    return;
+  }
+
+  const lancamentoMatch = caminho.match(/^\/api\/caixa\/lancamentos\/(\d+)$/);
+  if (lancamentoMatch && metodo === 'DELETE') {
+    limitarAcao(req, limitadorAcoes, 'caixa-lancamento-apagar');
+    const empresa = await empresaDoCaixa(req, url.searchParams.get('empresa_id'));
+    const caixaId = Number(url.searchParams.get('caixa_id'));
+    const ok = await excluirLancamento(db, empresa.id, caixaId, Number(lancamentoMatch[1]));
+    responderJson(res, 200, { ok });
+    return;
+  }
+
+  if (caminho === '/api/caixa/fechar' && metodo === 'POST') {
+    limitarAcao(req, limitadorAcoes, 'caixa-fechar');
+    const body = await lerJson(req, 16 * 1024);
+    const empresa = await empresaDoCaixa(req, body?.empresa_id);
+    const aberto = body?.caixa_id
+      ? await obterCaixa(db, empresa.id, Number(body.caixa_id))
+      : await caixaAberto(db, empresa.id);
+    if (!aberto) throw new HttpError(404, 'Nenhum caixa aberto para fechar.');
+    let caixa;
+    try {
+      caixa = await fecharCaixa(db, empresa.id, aberto.id, body, empresa.por);
+    } catch (erro) {
+      throw new HttpError(400, erro.message);
+    }
+    if (!caixa) throw new HttpError(409, 'O caixa já foi fechado.');
+    responderJson(res, 200, { ok: true, caixa: await resumoCaixa(db, caixa) });
+    return;
+  }
+
+  const caixaMatch = caminho.match(/^\/api\/caixa\/(\d+)$/);
+  if (caixaMatch && metodo === 'GET') {
+    const empresa = await empresaDoCaixa(req, req.admin ? url.searchParams.get('empresa_id') : req.empresaId);
+    const caixa = await obterCaixa(db, empresa.id, Number(caixaMatch[1]));
+    if (!caixa) throw new HttpError(404, 'Caixa não encontrado.');
+    responderJson(res, 200, { caixa: await resumoCaixa(db, caixa) });
+    return;
   }
 
   if (caminho === '/api/relatorios' && metodo === 'GET') {

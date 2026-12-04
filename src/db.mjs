@@ -10,7 +10,7 @@ function agoraISO() {
 }
 
 // Data de hoje no fuso do Brasil (America/Sao_Paulo), no formato AAAA-MM-DD.
-function hojeBrasilISO() {
+export function hojeBrasilISO() {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
     year: 'numeric',
@@ -169,6 +169,43 @@ const MIGRACOES = `
   CREATE INDEX IF NOT EXISTS idx_contas_vencimento ON notafacil_contas (vencimento);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_contas_nota ON notafacil_contas (nota_id) WHERE nota_id IS NOT NULL;
   ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS agendado_em TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS pago_em TEXT NOT NULL DEFAULT '';
+
+  -- Caixa manual: abertura, lançamentos de entrada/saída e fechamento diário.
+  CREATE TABLE IF NOT EXISTS notafacil_caixas (
+    id SERIAL PRIMARY KEY,
+    empresa_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'aberto',
+    data_referencia TEXT NOT NULL,
+    saldo_inicial DOUBLE PRECISION NOT NULL DEFAULT 0,
+    aberto_em TEXT NOT NULL,
+    aberto_por TEXT NOT NULL DEFAULT '',
+    fechado_em TEXT NOT NULL DEFAULT '',
+    fechado_por TEXT NOT NULL DEFAULT '',
+    observacoes TEXT NOT NULL DEFAULT '',
+    total_notas DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_contas_pagas DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_contas_recebidas DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_entradas_manuais DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_saidas_manuais DOUBLE PRECISION NOT NULL DEFAULT 0,
+    saldo_final DOUBLE PRECISION NOT NULL DEFAULT 0,
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_caixas_empresa ON notafacil_caixas (empresa_id, status);
+  CREATE INDEX IF NOT EXISTS idx_caixas_data ON notafacil_caixas (empresa_id, data_referencia DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_caixas_aberto
+    ON notafacil_caixas (empresa_id) WHERE status = 'aberto';
+
+  CREATE TABLE IF NOT EXISTS notafacil_caixa_lancamentos (
+    id SERIAL PRIMARY KEY,
+    caixa_id INTEGER NOT NULL,
+    tipo TEXT NOT NULL DEFAULT 'entrada',
+    descricao TEXT NOT NULL DEFAULT '',
+    valor DOUBLE PRECISION NOT NULL DEFAULT 0,
+    criado_em TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_caixa_lanc_caixa ON notafacil_caixa_lancamentos (caixa_id);
 
   -- Dados de conta extraídos pela IA da nota (vencimento/duplicata + destinatário).
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS vencimento TEXT NOT NULL DEFAULT '';
@@ -840,6 +877,7 @@ function contaDaLinha(linha) {
     vencimento: linha.vencimento || '',
     emissao: linha.emissao || '',
     agendado_em: linha.agendado_em || '',
+    pago_em: linha.pago_em || '',
     criado_em: linha.criado_em,
     atualizado_em: linha.atualizado_em,
   };
@@ -923,11 +961,14 @@ export async function criarConta(db, entrada, empresaId = null, cnpjPadrao = '')
   const status = CONTAS_STATUS.includes(entrada?.status) ? entrada.status : 'aberta';
   const valor = numero(entrada?.valor, 0);
   const agora = agoraISO();
+  const pagoEm = status === 'paga' || status === 'recebida'
+    ? (safeData(entrada?.pago_em) || hojeBrasilISO())
+    : '';
 
   const { rows } = await db.consultar(
     `INSERT INTO notafacil_contas
-      (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, criado_em, atualizado_em)
-     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,\$12)
+      (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, pago_em, criado_em, atualizado_em)
+     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,\$13,\$13)
      RETURNING *`,
     [
       empresaId ?? null,
@@ -941,6 +982,7 @@ export async function criarConta(db, entrada, empresaId = null, cnpjPadrao = '')
       valor,
       safeData(entrada?.vencimento),
       safeData(entrada?.emissao),
+      pagoEm,
       agora,
     ]
   );
@@ -966,6 +1008,12 @@ export async function atualizarConta(db, id, entrada, empresaId = null) {
   const vencimento = entrada?.vencimento !== undefined ? safeData(entrada.vencimento) : atual.vencimento;
   const emissao = entrada?.emissao !== undefined ? safeData(entrada.emissao) : atual.emissao;
   const agendadoEm = entrada?.agendado_em !== undefined ? safeData(entrada.agendado_em) : (atual.agendado_em || '');
+  let pagoEm = entrada?.pago_em !== undefined ? safeData(entrada.pago_em) : (atual.pago_em || '');
+  if (status === 'paga' || status === 'recebida') {
+    if (!pagoEm) pagoEm = hojeBrasilISO();
+  } else {
+    pagoEm = '';
+  }
 
   const condicoes = ['id = \$1'];
   const params = [id];
@@ -975,9 +1023,10 @@ export async function atualizarConta(db, id, entrada, empresaId = null) {
     `UPDATE notafacil_contas
        SET tipo=\$${params.length + 1}, status=\$${params.length + 2}, cnpj=\$${params.length + 3},
            contraparte=\$${params.length + 4}, contraparte_cnpj=\$${params.length + 5}, descricao=\$${params.length + 6},
-           valor=\$${params.length + 7}, vencimento=\$${params.length + 8}, emissao=\$${params.length + 9}, agendado_em=\$${params.length + 10}, atualizado_em=\$${params.length + 11}
+           valor=\$${params.length + 7}, vencimento=\$${params.length + 8}, emissao=\$${params.length + 9}, agendado_em=\$${params.length + 10},
+           pago_em=\$${params.length + 11}, atualizado_em=\$${params.length + 12}
      WHERE ${condicoes.join(' AND ')} RETURNING *`,
-    [...params, tipo, status, cnpj, contraparte, contraparteCnpj, descricao, valor, vencimento, emissao, agendadoEm, agoraISO()]
+    [...params, tipo, status, cnpj, contraparte, contraparteCnpj, descricao, valor, vencimento, emissao, agendadoEm, pagoEm, agoraISO()]
   );
   return rows[0] ? contaDaLinha(rows[0]) : null;
 }
@@ -1086,6 +1135,244 @@ export async function criarContaDaNotaIA(db, nota, empresaId = null, cnpj = '') 
     meuCnpj
   );
   return { jaExistia: false, contas: [conta] };
+}
+
+
+// ---------- Caixa manual (abertura, lançamentos e fechamento) ----------
+
+export const CAIXA_LANCAMENTOS = ['entrada', 'saida'];
+
+function round2(valor) {
+  return Math.round((Number(valor) || 0) * 100) / 100;
+}
+
+function caixaLinha(linha) {
+  if (!linha) return null;
+  return {
+    id: numero(linha.id),
+    empresa_id: numero(linha.empresa_id),
+    status: linha.status === 'fechado' ? 'fechado' : 'aberto',
+    data_referencia: linha.data_referencia || '',
+    saldo_inicial: numero(linha.saldo_inicial),
+    aberto_em: linha.aberto_em || '',
+    aberto_por: linha.aberto_por || '',
+    fechado_em: linha.fechado_em || '',
+    fechado_por: linha.fechado_por || '',
+    observacoes: linha.observacoes || '',
+    total_notas: numero(linha.total_notas),
+    total_contas_pagas: numero(linha.total_contas_pagas),
+    total_contas_recebidas: numero(linha.total_contas_recebidas),
+    total_entradas_manuais: numero(linha.total_entradas_manuais),
+    total_saidas_manuais: numero(linha.total_saidas_manuais),
+    saldo_final: numero(linha.saldo_final),
+    criado_em: linha.criado_em,
+    atualizado_em: linha.atualizado_em,
+  };
+}
+
+function lancamentoDaLinha(linha) {
+  return {
+    id: numero(linha.id),
+    caixa_id: numero(linha.caixa_id),
+    tipo: CAIXA_LANCAMENTOS.includes(linha.tipo) ? linha.tipo : 'entrada',
+    descricao: linha.descricao || '',
+    valor: numero(linha.valor),
+    criado_em: linha.criado_em,
+  };
+}
+
+export async function caixaAberto(db, empresaId) {
+  const { rows } = await db.consultar(
+    `SELECT * FROM notafacil_caixas WHERE empresa_id = \$1 AND status = 'aberto'
+      ORDER BY id DESC LIMIT 1`,
+    [empresaId]
+  );
+  return rows[0] ? caixaLinha(rows[0]) : null;
+}
+
+export async function obterCaixa(db, empresaId, id) {
+  const { rows } = await db.consultar(
+    'SELECT * FROM notafacil_caixas WHERE empresa_id = \$1 AND id = \$2 LIMIT 1',
+    [empresaId, id]
+  );
+  return rows[0] ? caixaLinha(rows[0]) : null;
+}
+
+export async function listarCaixas(db, empresaId, limite = 30) {
+  const { rows } = await db.consultar(
+    `SELECT * FROM notafacil_caixas WHERE empresa_id = \$1 AND status = 'fechado'
+      ORDER BY fechado_em DESC, id DESC LIMIT \$2`,
+    [empresaId, Math.min(Math.max(Number(limite) || 30, 1), 100)]
+  );
+  return rows.map(caixaLinha);
+}
+
+export async function abrirCaixa(db, empresaId, entrada = {}, por = '') {
+  const aberto = await caixaAberto(db, empresaId);
+  if (aberto) return { jaAberto: true, caixa: aberto };
+
+  const dataReferencia = safeData(entrada?.data_referencia) || hojeBrasilISO();
+  const saldoInicial = round2(entrada?.saldo_inicial);
+  const agora = agoraISO();
+
+  try {
+    const { rows } = await db.consultar(
+      `INSERT INTO notafacil_caixas
+        (empresa_id, status, data_referencia, saldo_inicial, aberto_em, aberto_por,
+         observacoes, criado_em, atualizado_em)
+       VALUES (\$1,'aberto',\$2,\$3,\$4,\$5,\$6,\$4,\$4)
+       RETURNING *`,
+      [empresaId, dataReferencia, saldoInicial, agora, textoCurto(por, 60), textoCurto(entrada?.observacoes, 500)]
+    );
+    return { jaAberto: false, caixa: caixaLinha(rows[0]) };
+  } catch (erro) {
+    if (erro?.code === '23505' || String(erro?.message || '').includes('UNIQUE')) {
+      const existente = await caixaAberto(db, empresaId);
+      return { jaAberto: true, caixa: existente };
+    }
+    throw erro;
+  }
+}
+
+export async function adicionarLancamento(db, empresaId, caixaId, entrada = {}) {
+  const caixa = await obterCaixa(db, empresaId, caixaId);
+  if (!caixa) return null;
+  if (caixa.status !== 'aberto') throw new Error('Este caixa já está fechado.');
+
+  const tipo = CAIXA_LANCAMENTOS.includes(entrada?.tipo) ? entrada.tipo : 'entrada';
+  const valor = round2(entrada?.valor);
+  if (!(valor > 0)) throw new Error('Informe um valor maior que zero.');
+  const descricao = textoCurto(entrada?.descricao, 200);
+
+  const { rows } = await db.consultar(
+    `INSERT INTO notafacil_caixa_lancamentos (caixa_id, tipo, descricao, valor, criado_em)
+     VALUES (\$1,\$2,\$3,\$4,\$5) RETURNING *`,
+    [caixaId, tipo, descricao, valor, agoraISO()]
+  );
+  return lancamentoDaLinha(rows[0]);
+}
+
+export async function excluirLancamento(db, empresaId, caixaId, lancamentoId) {
+  const caixa = await obterCaixa(db, empresaId, caixaId);
+  if (!caixa || caixa.status !== 'aberto') return false;
+  const { rowCount } = await db.consultar(
+    'DELETE FROM notafacil_caixa_lancamentos WHERE id = \$1 AND caixa_id = \$2',
+    [lancamentoId, caixaId]
+  );
+  return Boolean(rowCount);
+}
+
+async function lancamentosDoCaixa(db, caixaId) {
+  const { rows } = await db.consultar(
+    'SELECT * FROM notafacil_caixa_lancamentos WHERE caixa_id = \$1 ORDER BY id ASC',
+    [caixaId]
+  );
+  return rows.map(lancamentoDaLinha);
+}
+
+export async function resumoCaixa(db, caixa) {
+  if (!caixa) return null;
+  const dataRef = caixa.data_referencia || hojeBrasilISO();
+
+  const [notasRes, contasRes, lancamentos] = await Promise.all([
+    db.consultar(
+      `SELECT n.id, n.emitente_nome, n.numero, n.valor_total, n.forma_pagamento, n.categoria,
+              EXISTS (SELECT 1 FROM notafacil_contas c WHERE c.nota_id = n.id) AS tem_conta
+         FROM notafacil_notas n
+        WHERE n.empresa_id = \$1 AND n.data_emissao = \$2
+        ORDER BY n.id DESC`,
+      [caixa.empresa_id, dataRef]
+    ),
+    db.consultar(
+      `SELECT * FROM notafacil_contas
+        WHERE empresa_id = \$1 AND status IN ('paga','recebida')
+          AND substr(pago_em, 1, 10) = \$2
+        ORDER BY id DESC`,
+      [caixa.empresa_id, dataRef]
+    ),
+    lancamentosDoCaixa(db, caixa.id),
+  ]);
+
+  const notas = notasRes.rows.map((linha) => ({
+    id: numero(linha.id),
+    emitente_nome: linha.emitente_nome || '',
+    numero: linha.numero || '',
+    valor_total: numero(linha.valor_total),
+    forma_pagamento: linha.forma_pagamento || '',
+    categoria: linha.categoria || '',
+    tem_conta: Boolean(linha.tem_conta),
+  }));
+
+  const contas = contasRes.rows.map(contaDaLinha);
+  const contasPagas = contas.filter((c) => c.tipo === 'pagar');
+  const contasRecebidas = contas.filter((c) => c.tipo === 'receber');
+
+  const notasSemConta = notas.filter((n) => !n.tem_conta);
+  const soma = (lista, campo) => round2(lista.reduce((total, item) => total + numero(item[campo]), 0));
+
+  const totalNotas = soma(notasSemConta, 'valor_total');
+  const totalContasPagas = soma(contasPagas, 'valor');
+  const totalContasRecebidas = soma(contasRecebidas, 'valor');
+  const totalEntradasManuais = soma(lancamentos.filter((l) => l.tipo === 'entrada'), 'valor');
+  const totalSaidasManuais = soma(lancamentos.filter((l) => l.tipo === 'saida'), 'valor');
+
+  const saldoFinal = round2(
+    caixa.saldo_inicial + totalContasRecebidas + totalEntradasManuais
+      - totalContasPagas - totalNotas - totalSaidasManuais
+  );
+
+  return {
+    ...caixa,
+    notas,
+    notas_sem_conta: notasSemConta.length,
+    contas_pagas: contasPagas,
+    contas_recebidas: contasRecebidas,
+    lancamentos,
+    resumo: {
+      saldo_inicial: caixa.saldo_inicial,
+      total_notas: totalNotas,
+      total_contas_pagas: totalContasPagas,
+      total_contas_recebidas: totalContasRecebidas,
+      total_entradas_manuais: totalEntradasManuais,
+      total_saidas_manuais: totalSaidasManuais,
+      saldo_final: saldoFinal,
+    },
+  };
+}
+
+export async function fecharCaixa(db, empresaId, caixaId, entrada = {}, por = '') {
+  const caixa = await obterCaixa(db, empresaId, caixaId);
+  if (!caixa) return null;
+  if (caixa.status !== 'aberto') throw new Error('Este caixa já está fechado.');
+
+  const detalhe = await resumoCaixa(db, caixa);
+  const r = detalhe.resumo;
+  const agora = agoraISO();
+
+  const { rows } = await db.consultar(
+    `UPDATE notafacil_caixas
+        SET status = 'fechado', fechado_em = \$1, fechado_por = \$2,
+            observacoes = CASE WHEN \$3 <> '' THEN \$3 ELSE observacoes END,
+            total_notas = \$4, total_contas_pagas = \$5, total_contas_recebidas = \$6,
+            total_entradas_manuais = \$7, total_saidas_manuais = \$8, saldo_final = \$9,
+            atualizado_em = \$1
+      WHERE id = \$10 AND empresa_id = \$11 AND status = 'aberto'
+      RETURNING *`,
+    [
+      agora,
+      textoCurto(por, 60),
+      textoCurto(entrada?.observacoes, 500),
+      r.total_notas,
+      r.total_contas_pagas,
+      r.total_contas_recebidas,
+      r.total_entradas_manuais,
+      r.total_saidas_manuais,
+      r.saldo_final,
+      caixaId,
+      empresaId,
+    ]
+  );
+  return rows[0] ? caixaLinha(rows[0]) : null;
 }
 
 
