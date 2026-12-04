@@ -99,6 +99,49 @@ export async function render() {
 
 window.addEventListener('hashchange', render);
 
+// Gaveta lateral no celular ------------------------------------------------
+const corpoMenu = document.body;
+const botaoMenu = document.querySelector('[data-menu]');
+const menuLateral = document.getElementById('menu-lateral');
+const telaCelular = window.matchMedia('(max-width: 880px)');
+
+function menuEstaAberto() {
+  return corpoMenu.classList.contains('menu-aberto');
+}
+
+function definirMenu(aberto) {
+  corpoMenu.classList.toggle('menu-aberto', aberto);
+  if (botaoMenu) botaoMenu.setAttribute('aria-expanded', aberto ? 'true' : 'false');
+  if (menuLateral && telaCelular.matches) {
+    if (aberto) menuLateral.removeAttribute('inert');
+    else menuLateral.setAttribute('inert', '');
+  }
+}
+
+function ajustarMenuAoLayout() {
+  if (telaCelular.matches) {
+    if (!menuEstaAberto()) menuLateral?.setAttribute('inert', '');
+  } else {
+    corpoMenu.classList.remove('menu-aberto');
+    botaoMenu?.setAttribute('aria-expanded', 'false');
+    menuLateral?.removeAttribute('inert');
+  }
+}
+
+botaoMenu?.addEventListener('click', () => definirMenu(!menuEstaAberto()));
+document.querySelectorAll('[data-fechar-menu]').forEach((el) => {
+  el.addEventListener('click', () => definirMenu(false));
+});
+menuLateral?.querySelectorAll('a').forEach((link) => {
+  link.addEventListener('click', () => definirMenu(false));
+});
+window.addEventListener('hashchange', () => definirMenu(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && menuEstaAberto()) definirMenu(false);
+});
+telaCelular.addEventListener('change', ajustarMenuAoLayout);
+ajustarMenuAoLayout();
+
 document.addEventListener('click', (evento) => {
   const botao = evento.target instanceof Element ? evento.target.closest('[data-sair]') : null;
   if (botao) sair();
