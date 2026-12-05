@@ -401,7 +401,7 @@
   place-items: center;
   width: 66px;
   height: 66px;
-  border-radius: 16px;
+  border-radius: 10px;
   background: var(--acento-claro);
   color: var(--acento-texto);
   margin-bottom: 4px;
@@ -471,20 +471,6 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 16px;
-}
-
-
-.secao-numero {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  background: var(--acento-claro);
-  color: var(--acento-texto);
-  font-size: 0.75rem;
-  font-weight: 600;
-  flex: none;
 }
 
 
@@ -774,7 +760,7 @@
 .dados dt,
 .dados dd {
   padding: 10px 0;
-  border-bottom: 1px solid var(--linha);
+  border-bottom: 1px dashed var(--linha);
   font-size: 0.875rem;
   min-width: 0;
 }
@@ -856,7 +842,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--linha);
+  border-bottom: 1px dashed var(--linha);
   font-size: 0.875rem;
 }
 

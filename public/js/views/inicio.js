@@ -2,27 +2,35 @@ import { api, aiConfigurada, esc, fmtMesCurto, fmtMesLongo, fmtMoeda, icon } fro
 import { estado } from '../estado.js';
 import { linhaNota, vazioNotas } from '../componentes.js';
 
-function montarHero() {
+function montarHero(stats) {
+  const pendentes = stats.pendentes;
   return `
     <section class="hero">
       <div class="hero-texto">
-        <h1>Fotografe a nota.<br />A IA organiza o resto.</h1>
+        <h1>Fotografe a nota. A IA organiza o resto.</h1>
         <p>Valor, produtos, data e tributos salvos em segundos, com a foto original anexada para conferir quando quiser.</p>
         <div class="hero-acoes">
-          <a class="btn btn-on-accent" href="#/nova">${icon('camera', 18)} Fotografar nota</a>
-          <a class="btn btn-on-accent-ghost" href="#/notas">${icon('lista', 18)} Ver todas</a>
+          <a class="btn btn-primario" href="#/nova">${icon('camera', 18)} Fotografar nota</a>
+          <a class="btn btn-secundario" href="#/notas">${icon('lista', 18)} Ver notas</a>
         </div>
       </div>
-      <div class="hero-arte" aria-hidden="true">
-        <div class="hero-recibo">
-          <div class="hero-recibo-linha media"></div>
-          <div class="hero-recibo-linha curta"></div>
-          <div class="hero-recibo-linha"></div>
-          <div class="hero-recibo-linha media"></div>
-          <div class="hero-recibo-linha curta"></div>
-          <div class="hero-recibo-linha"></div>
-          <div class="hero-recibo-linha total"></div>
-          <span class="hero-recibo-selo">${icon('check', 22)}</span>
+      <div class="cupom" aria-label="Resumo de ${esc(fmtMesLongo(stats.mesAtual))}">
+        <p class="cupom-titulo">Resumo de ${esc(fmtMesLongo(stats.mesAtual))}</p>
+        <div class="cupom-linha">
+          <span>Notas registradas</span>
+          <strong>${stats.doMes.qtd}</strong>
+        </div>
+        <div class="cupom-linha">
+          <span>Tributos destacados</span>
+          <strong>${fmtMoeda(stats.doMes.tributos)}</strong>
+        </div>
+        <div class="cupom-linha">
+          <span>Para conferir</span>
+          <strong${pendentes ? ' class="pendente-valor"' : ''}>${pendentes}</strong>
+        </div>
+        <div class="cupom-total">
+          <span>Total do mês</span>
+          <strong>${fmtMoeda(stats.doMes.total)}</strong>
         </div>
       </div>
     </section>`;
@@ -38,32 +46,6 @@ function montarAvisoIA() {
         <strong>Leitura automática com IA desativada.</strong>
         Conecte um provedor de IA para preencher valor, produtos, data e tributos a partir da foto.
         <a href="#/config">Configurar agora</a>
-      </div>
-    </div>`;
-}
-
-function montarStats(stats) {
-  return `
-    <div class="stats-grid">
-      <div class="stat destaque">
-        <span class="stat-rotulo">${icon('calendario', 14)} Total do mês</span>
-        <strong>${fmtMoeda(stats.doMes.total)}</strong>
-        <small>${fmtMesLongo(stats.mesAtual)}</small>
-      </div>
-      <div class="stat">
-        <span class="stat-rotulo">${icon('recibo', 14)} Notas no mês</span>
-        <strong>${stats.doMes.qtd}</strong>
-        <small>${stats.doMes.qtd === 1 ? 'nota registrada' : 'notas registradas'}</small>
-      </div>
-      <div class="stat">
-        <span class="stat-rotulo">${icon('info', 14)} Tributos do mês</span>
-        <strong>${fmtMoeda(stats.doMes.tributos)}</strong>
-        <small>conforme destacado nas notas</small>
-      </div>
-      <div class="stat">
-        <span class="stat-rotulo">${icon('check', 14)} Para conferir</span>
-        <strong>${stats.pendentes}</strong>
-        <small>${stats.pendentes === 1 ? 'nota aguardando revisão' : 'notas aguardando revisão'}</small>
       </div>
     </div>`;
 }
@@ -201,7 +183,7 @@ function montarContasPagar(contas) {
           <h2>Contas a pagar</h2>
           <p>Em aberto: <strong>${fmtMoeda(total)}</strong> · ${abertas.length} conta${abertas.length === 1 ? '' : 's'}</p>
         </div>
-        <a class="btn btn-fantasma btn-pequeno" href="#/contas">Ver todas ${icon('seta', 15)}</a>
+        <a class="btn btn-fantasma btn-pequeno" href="#/contas">Ver contas</a>
       </div>
       ${alertas.length ? '<div class="conta-alertas">' + alertas.join('') + '</div>' : ''}
       <div class="contas-pagar-lista">${itens}</div>
@@ -222,9 +204,8 @@ export async function renderInicio(main) {
 
   main.innerHTML = `
     <div class="pagina">
-      ${montarHero()}
+      ${montarHero(stats)}
       ${montarAvisoIA()}
-      ${montarStats(stats)}
       ${montarContasPagar(contasAbertas)}
       <div class="grade-2">
         ${montarGrafico(stats)}
@@ -236,7 +217,7 @@ export async function renderInicio(main) {
             <h2>Notas recentes</h2>
             <p>As últimas que você registrou</p>
           </div>
-          <a class="btn btn-fantasma btn-pequeno" href="#/notas">Ver todas ${icon('seta', 15)}</a>
+          <a class="btn btn-fantasma btn-pequeno" href="#/notas">Ver notas</a>
         </div>
         ${recentes}
       </section>

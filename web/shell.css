@@ -23,11 +23,22 @@
   --color-neutral: rgba(21, 94, 67, 0.06);
   --color-overlay-hover: rgba(21, 94, 67, 0.05);
   --color-overlay-pressed: rgba(21, 94, 67, 0.1);
+  /* Papel e tinta do cupom fiscal: fundo frio de papel térmico e tinta
+     verde-escura, no lugar do creme quente do matcha. */
+  --color-background-body: #f7f8f3;
+  --color-background-muted: #eff2e9;
+  --color-background-card: #ffffff;
+  --color-background-surface: #ffffff;
+  --color-text-primary: #26332a;
+  --color-text-secondary: #55665a;
+  --color-border: #d9ded2;
+  --color-border-emphasized: #b9c4b2;
+  --color-border-control: #7d927f;
 }
 
 body {
-  background: var(--color-background-body, #f0f0e0);
-  color: var(--color-text-primary, #3e481d);
+  background: var(--color-background-body, #f7f8f3);
+  color: var(--color-text-primary, #26332a);
   font-family: var(--font-family-body, system-ui, sans-serif);
 }
 

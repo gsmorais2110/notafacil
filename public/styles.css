@@ -1,16 +1,25 @@
 /* Tokens do Astryx (tema matcha, modo claro) mapeados para as variáveis
    que as telas vanilla já usam. Os fallbacks valem se o CSS do tema
    ainda não tiver carregado. */
+/* Sistema visual do NotaFácil (passe frontend-design):
+   o vernáculo é o cupom fiscal do comércio — papel térmico, tinta
+   verde-escura, separadores tracejados, total com filete duplo e o
+   carimbo de conferida. A ousadia fica num lugar só: o cupom do mês
+   na tela inicial, com picote e dados reais. O resto é quieto:
+   superfícies planas definidas por borda (sombra só no que flutua),
+   raio menor conforme a hierarquia desce e números tabulares.
+   Cores: papel #f7f8f3 · nota #ffffff · tinta #26332a ·
+   verde caixa #155e43 · verde fundo #0f4a34 · carimbo #e2efe8. */
 :root {
-  --fundo: var(--color-background-body, #f0f0e0);
-  --fundo-2: #e2efe8;
-  --superficie: var(--color-background-card, #ffffff);
-  --superficie-2: var(--color-background-muted, #f0f0e0);
-  --tinta: var(--color-text-primary, #3e481d);
-  --tinta-2: var(--color-text-secondary, #5a6b2a);
-  --fraco: var(--color-text-secondary, #5a6b2a);
-  --linha: var(--color-border, #dce3ce);
-  --linha-forte: var(--color-border-emphasized, #b7c29e);
+  --fundo: #f7f8f3;
+  --fundo-2: #e7ede0;
+  --superficie: #ffffff;
+  --superficie-2: #eff2e9;
+  --tinta: #26332a;
+  --tinta-2: #435447;
+  --fraco: #55665a;
+  --linha: #d9ded2;
+  --linha-forte: #b9c4b2;
   /* Verde original do NotaFácil (pré-Astryx/matcha) */
   --acento: #155e43;
   --acento-forte: #0f4a34;
@@ -18,14 +27,14 @@
   --acento-texto: #0f4a34;
   --ambar: var(--color-text-warning, #836700);
   --ambar-claro: var(--color-warning-muted, #f7ecc8);
-  --vermelho: var(--color-text-error, #cc0000);
+  --vermelho: var(--color-text-error, #b42318);
   --vermelho-claro: var(--color-error-muted, #fde3e3);
   --azul: var(--color-text-info, #2e4a6e);
   --azul-claro: var(--color-info-muted, #e2ebf5);
-  --raio: var(--radius-container, 18px);
+  --raio: 14px;
   --raio-p: var(--radius-element, 12px);
-  --sombra: var(--shadow-low, 0 2px 8px rgba(62, 72, 29, 0.1));
-  --sombra-alta: var(--shadow-med, 0 4px 16px rgba(62, 72, 29, 0.14));
+  --sombra: none;
+  --sombra-alta: 0 18px 44px -20px rgba(38, 51, 42, 0.38);
   --fonte: var(--font-family-body, "DM Sans", ui-sans-serif, system-ui, sans-serif);
   --mono: var(--font-family-code, ui-monospace, monospace);
 }
@@ -119,7 +128,7 @@ textarea {
 
 
 :focus-visible {
-  outline: 3px solid var(--color-border-control, #7c8a54);
+  outline: 3px solid color-mix(in srgb, var(--acento) 55%, transparent);
   outline-offset: 2px;
 }
 
@@ -511,30 +520,6 @@ textarea {
 }
 
 
-.btn-on-accent {
-  background: var(--color-on-accent, #ffffff);
-  color: var(--acento-forte);
-  border-color: var(--color-on-accent, #ffffff);
-}
-@media (hover: hover) and (pointer: fine) {
-.btn-on-accent:hover {
-  background: var(--superficie-2);
-}
-}
-
-
-.btn-on-accent-ghost {
-  background: rgba(255, 253, 247, 0.1);
-  border-color: rgba(255, 253, 247, 0.38);
-  color: var(--color-on-accent, #ffffff);
-}
-@media (hover: hover) and (pointer: fine) {
-.btn-on-accent-ghost:hover {
-  background: rgba(255, 253, 247, 0.18);
-}
-}
-
-
 .btn-icone {
   display: inline-grid;
   place-items: center;
@@ -669,9 +654,19 @@ textarea {
 }
 
 
+/* Conferida é carimbo: contorno verde, canto quase reto, leve giro.
+   Pendente continua pílula âmbar, porque pede atenção. */
 .status.ok {
-  background: var(--acento-claro);
+  background: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--acento) 72%, transparent);
+  border-radius: 4px;
   color: var(--acento-texto);
+  padding: 3px 8px;
+  transform: rotate(-2deg);
+}
+
+.status.ok::before {
+  display: none;
 }
 
 
@@ -681,44 +676,52 @@ textarea {
 }
 
 
-/* Hero ------------------------------------------------------------------ */
+/* Cupom do mês ----------------------------------------------------------
+   O elemento memorável: a abertura da tela inicial é um cupom de papel
+   com picote embaixo e os números reais do mês impressos em linhas,
+   total com filete duplo. Nada de arte decorativa com linhas falsas. */
 
 .hero {
   position: relative;
-  overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.65fr);
+  grid-template-columns: minmax(0, 1.1fr) minmax(260px, 0.9fr);
   align-items: center;
-  gap: 24px;
-  padding: 36px;
-  border-radius: 20px;
-  background: var(--acento);
-  color: var(--color-on-accent, #ffffff);
-  box-shadow: 0 12px 28px -18px color-mix(in srgb, var(--acento) 55%, transparent);
+  gap: 32px;
+  padding: 32px;
+  margin-bottom: 20px;
+  border: 1px solid var(--linha);
+  border-bottom: 0;
+  border-radius: var(--raio) var(--raio) 0 0;
+  background: var(--superficie);
+  color: var(--tinta);
 }
 
-
-
-.hero-texto {
-  position: relative;
-  z-index: 1;
+.hero::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: -9px;
+  height: 10px;
+  background-image:
+    linear-gradient(135deg, transparent 6px, var(--superficie) 0),
+    linear-gradient(225deg, transparent 6px, var(--superficie) 0);
+  background-size: 12px 12px;
+  background-repeat: repeat-x;
 }
-
 
 .hero h1 {
   margin: 0 0 12px;
-  max-width: 18ch;
-  color: var(--color-on-accent, #ffffff);
+  max-width: 16ch;
+  font-size: 2rem;
 }
 
-
 .hero p {
-  max-width: 46ch;
-  color: color-mix(in srgb, var(--color-on-accent, #ffffff) 88%, transparent);
+  max-width: 44ch;
+  color: var(--tinta-2);
   font-size: 0.9375rem;
   line-height: 1.55;
 }
-
 
 .hero-acoes {
   display: flex;
@@ -727,109 +730,80 @@ textarea {
   margin-top: 24px;
 }
 
-
-.hero-arte {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
+.cupom {
+  border-left: 1px dashed var(--linha-forte);
+  padding-left: 32px;
 }
 
-
-.hero-recibo {
-  position: relative;
-  width: min(190px, 100%);
-  padding: 22px 18px 26px;
-  border-radius: 10px;
-  background: var(--color-on-accent, #ffffff);
-  color: var(--tinta);
-  transform: rotate(4deg);
-  box-shadow: 0 18px 40px -18px color-mix(in srgb, var(--tinta) 55%, transparent);
+.cupom-titulo {
+  color: var(--fraco);
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 8px;
 }
 
-
-.hero-recibo::before,
-.hero-recibo::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 8px;
-  background-image: linear-gradient(135deg, transparent 5px, var(--color-on-accent, #ffffff) 0), linear-gradient(225deg, transparent 5px, var(--color-on-accent, #ffffff) 0);
-  background-size: 10px 10px;
-  background-repeat: repeat-x;
+.cupom-linha {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--linha);
+  font-size: 0.9375rem;
 }
 
-
-.hero-recibo::before { top: -7px; transform: rotate(180deg); }
-
-.hero-recibo::after { bottom: -7px; }
-
-
-.hero-recibo-linha {
-  height: 5px;
-  border-radius: 2px;
-  background: var(--linha);
-  margin-bottom: 7px;
+.cupom-linha span {
+  color: var(--tinta-2);
 }
 
-
-.hero-recibo-linha.curta { width: 55%; }
-
-.hero-recibo-linha.media { width: 78%; }
-
-.hero-recibo-linha.total { height: 7px; background: var(--acento); width: 42%; margin-top: 12px; }
-
-.hero-recibo-selo {
-  position: absolute;
-  right: -14px;
-  bottom: 18px;
-  width: 46px;
-  height: 46px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--acento);
-  color: var(--color-on-accent, #ffffff);
-  border: 3px solid var(--color-on-accent, #ffffff);
-  transform: rotate(-6deg);
+.cupom-linha strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
+.cupom-linha .pendente-valor {
+  color: var(--ambar);
+}
 
-.hero-recibo-selo svg { width: 22px; height: 22px; }
+.cupom-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 3px double var(--linha-forte);
+}
+
+.cupom-total span {
+  font-weight: 600;
+}
+
+.cupom-total strong {
+  font-size: 1.75rem;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 
 /* Estadísticas ---------------------------------------------------------- */
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin: 16px 0;
-}
 
 
 .stat {
   background: var(--superficie);
   border: 1px solid var(--linha);
-  border-radius: var(--raio-p);
+  border-radius: 10px;
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  box-shadow: var(--sombra);
 }
 
 
-.stat-rotulo {
-  color: var(--fraco);
-  font-size: 0.75rem;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 
 
 .stat strong {
@@ -854,7 +828,6 @@ textarea {
 }
 
 
-.stat.destaque .stat-rotulo,
 .stat.destaque small {
   color: var(--acento-texto);
 }
@@ -1007,7 +980,7 @@ textarea {
   gap: 12px;
   padding: 12px 8px;
   border-radius: 12px;
-  border-bottom: 1px solid var(--linha);
+  border-bottom: 1px dashed var(--linha);
   transition: background 0.14s ease;
 }
 
@@ -1486,12 +1459,15 @@ textarea {
 /* Responsivo ------------------------------------------------------------ */
 
 @media (max-width: 1040px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
   .hero {
-    grid-template-columns: minmax(0, 1fr) 170px;
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 0.9fr);
+    gap: 24px;
+    padding: 28px 24px;
+  }
+
+  .cupom {
+    padding-left: 24px;
   }
 }
 
@@ -1662,16 +1638,20 @@ textarea {
 
   .hero {
     grid-template-columns: 1fr;
+    gap: 24px;
     padding: 24px 20px;
-    border-radius: 18px;
-  }
-
-  .hero-arte {
-    display: none;
   }
 
   .hero h1 {
     max-width: 22ch;
+    font-size: 1.75rem;
+  }
+
+  .cupom {
+    border-left: 0;
+    border-top: 1px dashed var(--linha-forte);
+    padding-left: 0;
+    padding-top: 20px;
   }
 
   .grade-2,
@@ -1705,25 +1685,22 @@ textarea {
 
 
 @media (max-width: 560px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
   .stat {
     padding: 13px;
   }
 
-  .stat-rotulo {
-    font-size: 0.75rem;
-  }
 
   .stat strong {
     font-size: 1.25rem;
   }
 
+  .cupom-total strong {
+    font-size: 1.5rem;
+  }
+
   .card {
     padding: 16px;
-    border-radius: 16px;
   }
 
   .nota-linha {
@@ -1843,7 +1820,7 @@ button, [role="button"], .chip, .botao-nova-mobile, .menu-botao, .sidebar-fechar
 .conta-badge.vencida-badge { background: var(--vermelho-claro); color: var(--vermelho); }
 
 .conta-valor-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; white-space: nowrap; }
-.conta-valor-lado strong { font-size: 1.02rem; }
+.conta-valor-lado strong { font-size: 1.02rem; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 720px) {
   .conta-form { grid-template-columns: 1fr; }

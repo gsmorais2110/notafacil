@@ -67,7 +67,6 @@ export function formularioHtml(nota) {
       <div class="editor-form">
         <section class="form-secao">
           <div class="secao-titulo">
-            <span class="secao-numero">1</span>
             <div><h2>Documento</h2><p>Quem emitiu e quando</p></div>
           </div>
           <div class="form-grade">
@@ -104,7 +103,6 @@ export function formularioHtml(nota) {
 
         <section class="form-secao">
           <div class="secao-titulo">
-            <span class="secao-numero">2</span>
             <div><h2>Valores</h2><p>Total pago e forma de pagamento</p></div>
           </div>
           <div class="form-grade">
@@ -132,7 +130,6 @@ export function formularioHtml(nota) {
 
         <section class="form-secao">
           <div class="secao-titulo">
-            <span class="secao-numero">3</span>
             <div><h2>Produtos e serviços</h2><p>O que veio nesta nota</p></div>
           </div>
           <div class="itens">
@@ -152,7 +149,6 @@ export function formularioHtml(nota) {
 
         <section class="form-secao">
           <div class="secao-titulo">
-            <span class="secao-numero">4</span>
             <div><h2>Tributos</h2><p>Valores destacados no documento</p></div>
           </div>
           <div class="tributos-grade">
@@ -188,7 +184,6 @@ export function formularioHtml(nota) {
 
         <section class="form-secao">
           <div class="secao-titulo">
-            <span class="secao-numero">5</span>
             <div><h2>Observações</h2><p>Algo que você queira lembrar depois</p></div>
           </div>
           <div class="campo">
