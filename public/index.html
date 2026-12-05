@@ -1,123 +1,33 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-astryx-theme="matcha" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#155e43" />
+    <meta name="theme-color" content="#3e481d" />
     <meta name="color-scheme" content="light" />
     <meta name="description" content="Guarde fotos de notas e deixe a IA organizar valores, produtos, datas e tributos." />
     <title>NotaFácil — notas do seu comércio</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Astryx (tema matcha): reset + componentes + tokens/fontes compilados.
+         styles.css/views.css revestem as telas vanilla com os mesmos tokens. -->
+    <link rel="stylesheet" href="__ASTRYX_CSS__" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/views.css" />
   </head>
   <body>
-    <div class="app-shell">
-      <aside class="sidebar" id="menu-lateral" aria-label="Navegação principal">
-        <button class="sidebar-fechar" type="button" data-fechar-menu aria-label="Fechar menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-        </button>
-        <a class="marca" href="#/inicio" aria-label="NotaFácil, início">
-          <span class="marca-icone">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 2.8v18.4l1.8-.9 1.8.9 1.8-.9 1.8.9 1.8-.9 1.8.9 1.8-.9 1.8.9V2.8l-1.8.9-1.8-.9-1.8.9-1.8-.9-1.8.9-1.8-.9-1.8.9Z"/>
-              <path d="M8.5 8h7"/><path d="M8.5 11.6h7"/><path d="M8.5 15.2h4.5"/>
-            </svg>
-          </span>
-          <span class="marca-texto">
-            <strong>NotaFácil</strong>
-            <small>notas do comércio</small>
-          </span>
-        </a>
-
-        <a class="btn btn-primario btn-nova" href="#/nova">
-          <span class="icone" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
-          </span>
-          Nova nota
-        </a>
-
-        <nav class="menu">
-          <a href="#/inicio" data-nav="inicio">
-            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/></svg></span>
-            Início
-          </a>
-          <a href="#/notas" data-nav="notas">
-            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg></span>
-            Notas
-          </a>
-          <a href="#/caixa" data-nav="caixa">
-            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="6" rx="2"/><path d="M7 6V4h10v2"/><path d="M7 11h.01"/><path d="M11 11h.01"/><path d="M15 11h.01"/><path d="M7 15h10"/></svg></span>
-            Caixa
-          </a>
-          <a href="#/relatorios" data-nav="relatorios">
-            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l3-3 3 3 5-6"/></svg></span>
-            Relatórios
-          </a>
-          <a href="#/contas" data-nav="contas">
-            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v4H4z"/><path d="M4 8v12h16V8"/><path d="M9 12h6"/><path d="M9 16h4"/></svg></span>
-            Notas e contas
-          </a>
-      <a href="#/config" data-nav="config">
-            <span class="icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.11 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.05a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1.11Z"/></svg></span>
-            Ajustes
-          </a>
-        </nav>
-
-        <div class="sidebar-rodape">
-          <span class="selo-local">Dados no Supabase</span>
-          <small>A IA só recebe a foto quando você pede.</small>
-          <button class="sair-link" type="button" data-sair>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            Sair do sistema
-          </button>
-        </div>
-      </aside>
-
-      <div class="sidebar-overlay" data-fechar-menu aria-hidden="true"></div>
-
-      <div class="app-conteudo">
-        <header class="topo-mobile">
-          <button class="btn-icone menu-botao" type="button" data-menu aria-label="Abrir menu" aria-controls="menu-lateral" aria-expanded="false">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
-          </button>
-          <a class="marca marca-mobile" href="#/inicio">
-            <span class="marca-icone">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 2.8v18.4l1.8-.9 1.8.9 1.8-.9 1.8.9 1.8-.9 1.8.9 1.8-.9 1.8.9V2.8l-1.8.9-1.8-.9-1.8.9-1.8-.9-1.8.9-1.8-.9-1.8.9Z"/>
-                <path d="M8.5 8h7"/><path d="M8.5 11.6h7"/><path d="M8.5 15.2h4.5"/>
-              </svg>
-            </span>
-            <strong>NotaFácil</strong>
-          </a>
-        </header>
-
-        <main id="view" class="view" tabindex="-1">
-          <div class="carregando-centro">
-            <span class="spinner" aria-hidden="true"></span>
-            <p>Carregando…</p>
-          </div>
-        </main>
+    <div id="root">
+      <div class="carregando-centro">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>Carregando…</p>
       </div>
     </div>
-
-    <div class="acao-inferior">
-      <a class="botao-nova-mobile" href="#/nova" aria-label="Nova nota">
-        <span class="botao-nova-icone" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
-        </span>
-        <span>Nova nota</span>
-      </a>
-    </div>
-
-    <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
-    <div id="modal-root"></div>
 
     <noscript>
       <div class="aviso-noscript">Ative o JavaScript para usar o NotaFácil.</div>
     </noscript>
 
-    <script type="module" src="/js/app.js"></script>
+    <!-- Casca React + Astryx; ela monta a navegação e carrega /js/app.js. -->
+    <script type="module" src="__ASTRYX_JS__"></script>
   </body>
 </html>

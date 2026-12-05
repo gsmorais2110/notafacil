@@ -9,9 +9,22 @@
   },
   "scripts": {
     "start": "node server.mjs",
+    "build": "vite build",
+    "dev:web": "vite build --watch",
+    "doctor": "astryx doctor --built public/assets",
     "migrar": "node src/migrar-sqlite.mjs"
   },
   "dependencies": {
     "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "0.7.19",
+    "@astryxdesign/core": "0.7.19",
+    "@astryxdesign/theme-matcha": "0.7.19",
+    "@stylexjs/stylex": "^0.19.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.1"
   }
 }

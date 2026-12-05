@@ -1,30 +1,31 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-astryx-theme="matcha" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#155e43" />
+    <meta name="theme-color" content="#3e481d" />
     <title>Cadastrar empresa — NotaFácil</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="__ASTRYX_CSS__" />
     <style>
-      :root { --bg:#f4f2ec; --surface:#fffdf8; --line:#e3ded2; --ink:#1e1c17; --muted:#4b463d; --green:#155e43; }
+      :root { --bg:var(--color-background-body, #f0f0e0); --surface:var(--color-background-card, #ffffff); --line:var(--color-border, #dce3ce); --ink:var(--color-text-primary, #3e481d); --muted:var(--color-text-secondary, #5a6b2a); --green:var(--color-accent, #3e481d); }
       * { box-sizing: border-box; }
-      body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--ink); font-family:"Segoe UI", system-ui, -apple-system, sans-serif; padding:24px; }
+      body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--ink); font-family:var(--font-family-body, "DM Sans", system-ui, sans-serif); padding:24px; }
       .caixa { width:100%; max-width:420px; }
-      .cartao { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:28px; }
+      .cartao { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-container, 18px); padding:28px; }
       h1 { margin:0 0 6px; font-size:1.5rem; }
       .subtitulo { margin:0 0 18px; color:var(--muted); font-size:0.95rem; }
       .campo { margin-bottom:14px; }
       label { display:block; font-weight:600; font-size:0.85rem; margin-bottom:6px; }
-      input { width:100%; padding:11px 12px; border:1px solid #d4cec0; border-radius:10px; font:inherit; }
-      input:focus { outline:2px solid rgba(21,94,67,.25); border-color:var(--green); }
-      .btn { width:100%; padding:12px; border:0; border-radius:10px; background:var(--green); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+      input { width:100%; padding:11px 12px; border:1px solid var(--color-border-emphasized, #b7c29e); border-radius:var(--radius-element, 12px); font:inherit; }
+      input:focus { outline:2px solid var(--color-border-control, #7c8a54); border-color:var(--green); }
+      .btn { width:100%; padding:12px; border:0; border-radius:var(--radius-element, 12px); background:var(--green); color:var(--color-on-accent, #ffffff); font:inherit; font-weight:600; cursor:pointer; }
       .btn:disabled { opacity:.6; cursor:default; }
-      .erro { display:none; background:#fde8e6; color:#b42318; border:1px solid #f3c9c5; padding:10px 12px; border-radius:10px; font-size:0.9rem; margin-bottom:14px; }
+      .erro { display:none; background:var(--color-error-muted, #fde3e3); color:var(--color-text-error, #cc0000); border:1px solid var(--color-border-error, #f0b8b8); padding:10px 12px; border-radius:10px; font-size:0.9rem; margin-bottom:14px; }
       .erro.visivel { display:block; }
-      .dica { color:#777065; font-size:0.85rem; margin-top:12px; text-align:center; }
+      .dica { color:var(--muted); font-size:0.85rem; margin-top:12px; text-align:center; }
       .dica a { color:var(--green); font-weight:600; }
-      .rodape { color:#777065; font-size:0.85rem; text-align:center; margin-top:18px; }
+      .rodape { color:var(--muted); font-size:0.85rem; text-align:center; margin-top:18px; }
     </style>
   </head>
   <body>

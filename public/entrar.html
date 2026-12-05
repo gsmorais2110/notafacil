@@ -1,25 +1,26 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-astryx-theme="matcha" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#155e43" />
+    <meta name="theme-color" content="#3e481d" />
     <meta name="robots" content="noindex" />
     <title>Entrar — NotaFácil</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="__ASTRYX_CSS__" />
     <style>
       :root {
-        --fundo: #f4f2ec;
-        --superficie: #fffdf8;
-        --tinta: #1e1c17;
-        --fraco: #777065;
-        --linha: #e3ded2;
-        --linha-forte: #d4cec0;
-        --acento: #155e43;
-        --acento-forte: #0f4a34;
-        --vermelho: #b42318;
-        --vermelho-claro: #fde8e6;
-        --fonte: "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+        --fundo: var(--color-background-body, #f0f0e0);
+        --superficie: var(--color-background-card, #ffffff);
+        --tinta: var(--color-text-primary, #3e481d);
+        --fraco: var(--color-text-secondary, #5a6b2a);
+        --linha: var(--color-border, #dce3ce);
+        --linha-forte: var(--color-border-emphasized, #b7c29e);
+        --acento: var(--color-accent, #3e481d);
+        --acento-forte: var(--color-accent, #3e481d);
+        --vermelho: var(--color-text-error, #cc0000);
+        --vermelho-claro: var(--color-error-muted, #fde3e3);
+        --fonte: var(--font-family-body, "DM Sans", ui-sans-serif, system-ui, sans-serif);
       }
       * { box-sizing: border-box; }
       body {
@@ -28,8 +29,7 @@
         display: grid;
         place-items: center;
         padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
-        background:
-          background: var(--fundo);
+        background: var(--fundo);
         color: var(--tinta);
         font-family: var(--fonte);
         font-size: 15px;
@@ -52,15 +52,15 @@
         place-items: center;
         border-radius: 13px;
         background: var(--acento);
-        color: #fff;
-        box-shadow: 0 8px 18px -10px rgba(21, 94, 67, 0.8);
+        color: var(--color-on-accent, #ffffff);
+        box-shadow: var(--shadow-low, 0 8px 18px -10px rgba(62, 72, 29, 0.55));
       }
       .marca strong { display: block; font-size: 1.28rem; letter-spacing: -0.02em; }
       .marca small { color: var(--fraco); font-size: 0.78rem; }
       .cartao {
         background: var(--superficie);
         border: 1px solid var(--linha);
-        border-radius: 18px;
+        border-radius: var(--radius-container, 18px);
         padding: 26px 24px 22px;
         box-shadow: 0 1px 2px rgba(30, 28, 23, 0.05), 0 24px 60px -32px rgba(30, 28, 23, 0.4);
       }
@@ -74,14 +74,14 @@
         height: 46px;
         padding: 0 84px 0 13px;
         border: 1px solid var(--linha-forte);
-        border-radius: 11px;
-        background: #fff;
+        border-radius: var(--radius-element, 12px);
+        background: var(--color-background-surface, #ffffff);
         color: var(--tinta);
         font: inherit;
         font-size: 16px;
       }
       input:focus {
-        outline: 2px solid rgba(21, 94, 67, 0.25);
+        outline: 2px solid var(--color-border-control, #7c8a54);
         outline-offset: 1px;
         border-color: var(--acento);
       }
@@ -100,13 +100,13 @@
         border-radius: 8px;
         cursor: pointer;
       }
-      .ver:hover { background: #eef5f1; }
+      .ver:hover { background: var(--color-background-green, #e3efce); }
       .dica { margin: 7px 0 0; color: var(--fraco); font-size: 0.78rem; }
       .erro {
         display: none;
         margin: 0 0 15px;
         padding: 10px 12px;
-        border: 1px solid #f3c9c5;
+        border: 1px solid var(--color-border-error, #f0b8b8);
         border-radius: 10px;
         background: var(--vermelho-claro);
         color: var(--vermelho);
@@ -117,9 +117,9 @@
         width: 100%;
         height: 48px;
         border: 0;
-        border-radius: 11px;
+        border-radius: var(--radius-element, 12px);
         background: var(--acento);
-        color: #fff;
+        color: var(--color-on-accent, #ffffff);
         font: inherit;
         font-size: 1rem;
         font-weight: 650;
@@ -143,7 +143,7 @@
         width: 18px;
         height: 18px;
         border: 2px solid rgba(255, 255, 255, 0.4);
-        border-top-color: #fff;
+        border-top-color: var(--color-on-accent, #ffffff);
         border-radius: 50%;
         animation: girar 0.7s linear infinite;
       }
@@ -152,10 +152,10 @@
       @media (max-width: 420px) {
         .cartao { padding: 22px 18px 18px; }
       }
-      .abas { display: flex; gap: 6px; background: #ece9e0; padding: 4px; border-radius: 12px; margin: 14px 0 16px; }
-      .aba { flex: 1; border: 0; background: transparent; padding: 9px 10px; border-radius: 9px; font: inherit; font-weight: 600; font-size: 0.9rem; color: #4b463d; cursor: pointer; }
-      .aba.ativa { background: #fffdf8; color: #155e43; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-      .dica a { color: #155e43; font-weight: 600; }
+      .abas { display: flex; gap: 6px; background: var(--color-accent-muted, #e7ead6); padding: 4px; border-radius: 12px; margin: 14px 0 16px; }
+      .aba { flex: 1; border: 0; background: transparent; padding: 9px 10px; border-radius: 9px; font: inherit; font-weight: 600; font-size: 0.9rem; color: var(--fraco); cursor: pointer; }
+      .aba.ativa { background: var(--superficie); color: var(--acento); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+      .dica a { color: var(--acento); font-weight: 600; }
     </style>
   </head>
   <body>

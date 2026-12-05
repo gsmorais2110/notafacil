@@ -6,6 +6,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { gzipSync } from 'node:zlib';
 
 import {
   abrirBanco,
@@ -122,6 +123,7 @@ const MIMES = {
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
 };
 
 class HttpError extends Error {
@@ -209,7 +211,38 @@ async function lerJson(req, limite) {
   }
 }
 
-async function servirArquivo(res, arquivo, cache = 'no-cache') {
+// Assets compilados da casca React + Astryx (public/assets, nomes com hash).
+// O manifest do Vite diz quais arquivos o HTML deve carregar.
+let manifestoCache = { mtimeMs: 0, js: '/assets/astryx-shell.js', css: '/assets/astryx.css' };
+function assetsAstryx() {
+  const caminhoManifesto = path.join(PUBLICO, 'assets', '.vite', 'manifest.json');
+  try {
+    const stat = fs.statSync(caminhoManifesto);
+    if (stat.mtimeMs !== manifestoCache.mtimeMs) {
+      const manifesto = JSON.parse(fs.readFileSync(caminhoManifesto, 'utf8'));
+      const entrada = manifesto['web/main.jsx'] || Object.values(manifesto)[0] || {};
+      manifestoCache = {
+        mtimeMs: stat.mtimeMs,
+        js: entrada.file ? `/assets/${entrada.file}` : manifestoCache.js,
+        css: (() => {
+          const arquivoCss =
+            entrada.css?.[0] ||
+            manifesto['style.css']?.file ||
+            Object.values(manifesto).find((item) => item.file?.endsWith('.css'))?.file;
+          return arquivoCss ? `/assets/${arquivoCss}` : manifestoCache.css;
+        })(),
+      };
+    }
+  } catch {
+    // sem build (dev): mantém os nomes fixos de reserva
+  }
+  return manifestoCache;
+}
+
+const EXTENSOES_TEXTO = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.txt', '.webmanifest']);
+const gzipCache = new Map();
+
+async function servirArquivo(res, arquivo, cache = 'no-cache', req = null) {
   let stat;
   try {
     stat = await fsp.stat(arquivo);
@@ -219,12 +252,45 @@ async function servirArquivo(res, arquivo, cache = 'no-cache') {
   if (!stat.isFile()) throw new HttpError(404, 'Arquivo não encontrado.');
 
   const ext = path.extname(arquivo).toLowerCase();
-  res.writeHead(200, {
+  const cabecalhos = {
     'Content-Type': MIMES[ext] || 'application/octet-stream',
-    'Content-Length': stat.size,
     'Cache-Control': cache,
     'X-Content-Type-Options': 'nosniff',
-  });
+  };
+
+  // HTML referencia a casca compilada por marcadores trocados aqui.
+  if (ext === '.html') {
+    const { js, css } = assetsAstryx();
+    const html = (await fsp.readFile(arquivo, 'utf8'))
+      .replaceAll('__ASTRYX_JS__', js)
+      .replaceAll('__ASTRYX_CSS__', css);
+    const corpo = Buffer.from(html);
+    cabecalhos['Content-Length'] = corpo.length;
+    res.writeHead(200, cabecalhos);
+    res.end(corpo);
+    return;
+  }
+
+  // Texto grande (bundle/CSS do Astryx) vai comprimido quando o cliente aceita.
+  const aceitaGzip = String(req?.headers?.['accept-encoding'] || '').includes('gzip');
+  if (aceitaGzip && EXTENSOES_TEXTO.has(ext) && stat.size > 1024) {
+    const chave = `${arquivo}:${stat.mtimeMs}:${stat.size}`;
+    let comprimido = gzipCache.get(chave);
+    if (!comprimido) {
+      comprimido = gzipSync(await fsp.readFile(arquivo), { level: 6 });
+      if (gzipCache.size > 32) gzipCache.clear();
+      gzipCache.set(chave, comprimido);
+    }
+    cabecalhos['Content-Encoding'] = 'gzip';
+    cabecalhos['Content-Length'] = comprimido.length;
+    cabecalhos.Vary = 'Accept-Encoding';
+    res.writeHead(200, cabecalhos);
+    res.end(comprimido);
+    return;
+  }
+
+  cabecalhos['Content-Length'] = stat.size;
+  res.writeHead(200, cabecalhos);
   fs.createReadStream(arquivo).pipe(res);
 }
 
@@ -662,12 +728,12 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
       res.end();
       return true;
     }
-    await servirArquivo(res, PAGINA_LOGIN);
+    await servirArquivo(res, PAGINA_LOGIN, 'no-cache', req);
     return true;
   }
 
   if ((caminho === '/cadastro' || caminho === '/cadastro.html') && metodo === 'GET') {
-    await servirArquivo(res, path.join(PUBLICO, 'cadastro.html'));
+    await servirArquivo(res, path.join(PUBLICO, 'cadastro.html'), 'no-cache', req);
     return true;
   }
 
@@ -681,7 +747,7 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
   // Arquivos estáticos que a própria tela de login/cadastro precisa antes de
   // existir sessão. Sem isso a página de entrada ficaria sem o script.
   const PUBLICOS = new Set(['/js/entrar.js', '/js/cadastro.js', '/favicon.svg']);
-  if (metodo === 'GET' && PUBLICOS.has(caminho)) return false;
+  if (metodo === 'GET' && (PUBLICOS.has(caminho) || caminho.startsWith('/assets/'))) return false;
 
   const querHtml =
     metodo === 'GET' &&
@@ -716,7 +782,7 @@ async function rotear(req, res) {
   if (await tratarAutenticacao(req, res, caminho, metodo)) return;
 
   if (metodo === 'GET' && (caminho === '/' || caminho === '/index.html')) {
-    await servirArquivo(res, path.join(PUBLICO, 'index.html'));
+    await servirArquivo(res, path.join(PUBLICO, 'index.html'), 'no-cache', req);
     return;
   }
 
@@ -745,7 +811,11 @@ async function rotear(req, res) {
     const relativo = caminho.replace(/^\/+/, '');
     const arquivo = caminhoEstatico(PUBLICO, relativo);
     if (arquivo) {
-      await servirArquivo(res, arquivo);
+      // Assets compilados têm hash no nome: podem ficar em cache para sempre.
+      const cache = caminho.startsWith('/assets/')
+        ? 'public, max-age=31536000, immutable'
+        : 'no-cache';
+      await servirArquivo(res, arquivo, cache, req);
       return;
     }
     throw new HttpError(404, 'Arquivo não encontrado.');

@@ -21,7 +21,13 @@ Na primeira vez, instale a dependência:
 
 ```bash
 npm install
+npm run build
 ```
+
+O `npm run build` compila a casca React + Astryx (tema matcha, em `web/`)
+para `public/assets`. No deploy via Docker isso acontece sozinho no build
+da imagem; localmente, rode de novo quando mexer em `web/` (ou use
+`npm run dev:web` para recompilar ao salvar).
 
 Depois, no Windows, dê **duplo clique em `iniciar.bat`**. O navegador abre sozinho em `http://localhost:3210`.
 
@@ -165,6 +171,8 @@ notafacil/
     auth.mjs           ← senha, sessões e limite de tentativas
     senha.mjs          ← troca de senha pelo terminal
     migrar-sqlite.mjs  ← copia os dados da versão antiga para o Supabase
+  web/                 ← casca React + Astryx (navegação, tema matcha)
+  vite.config.mjs      ← build da casca para public/assets
   public/
     index.html
     entrar.html        ← tela de senha
