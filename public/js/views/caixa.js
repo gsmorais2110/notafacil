@@ -1,4 +1,4 @@
-import { api, esc, fmtData, fmtMoeda, icon, toast } from '../comum.js';
+import { api, confirmar, esc, fmtData, fmtMoeda, fmtValorInput, icon, numeroBR, toast } from '../comum.js';
 
 const estado = {
   empresaSel: '',
@@ -26,6 +26,123 @@ function fmtDia(iso) {
 function valorInput(valor) {
   const n = Number(valor) || 0;
   return n ? n.toFixed(2) : '';
+}
+
+const RAPIDOS = [
+  { rotulo: 'Sangria', tipo: 'saida', descricao: 'Sangria' },
+  { rotulo: 'Troco', tipo: 'entrada', descricao: 'Troco' },
+  { rotulo: 'Reforço', tipo: 'entrada', descricao: 'Reforço de caixa' },
+  { rotulo: 'Vale', tipo: 'saida', descricao: 'Vale' },
+  { rotulo: 'Depósito', tipo: 'saida', descricao: 'Depósito' },
+  { rotulo: 'Taxa', tipo: 'saida', descricao: 'Taxa' },
+];
+
+function arredondar(valor) {
+  return Math.round((Number(valor) || 0) * 100) / 100;
+}
+
+function fmtDiferenca(diferenca) {
+  const d = arredondar(diferenca);
+  if (d === 0) return fmtMoeda(0);
+  return `${d > 0 ? '+' : '−'} ${fmtMoeda(Math.abs(d))}`;
+}
+
+function rotuloDiferenca(diferenca) {
+  const d = arredondar(diferenca);
+  if (d > 0) return 'sobra';
+  if (d < 0) return 'falta';
+  return 'zerado';
+}
+
+// Só notas sem conta vinculada: as vinculadas já entram pelas contas
+// pagas/recebidas e contá-las aqui duplicaria o valor.
+function porFormaPagamento(notas) {
+  const mapa = new Map();
+  for (const n of notas || []) {
+    if (n.tem_conta) continue;
+    const forma = String(n.forma_pagamento || '').trim() || 'Não informada';
+    const item = mapa.get(forma) || { forma, total: 0, qtd: 0 };
+    item.total += Number(n.valor_total) || 0;
+    item.qtd += 1;
+    mapa.set(forma, item);
+  }
+  return [...mapa.values()].sort((a, b) => b.total - a.total);
+}
+
+function graficoFormasPagamento(notas) {
+  const itens = porFormaPagamento(notas);
+  if (!itens.length) {
+    return '<p class="campo-dica">Nenhuma nota sem conta vinculada neste dia.</p>';
+  }
+  const total = itens.reduce((s, i) => s + i.total, 0);
+  const max = Math.max(1, ...itens.map((i) => i.total));
+  return `
+    <ul class="grafico">
+      ${itens
+        .map((i, idx) => {
+          const pct = total > 0 ? (i.total / total) * 100 : 0;
+          return `
+        <li class="grafico-linha ${idx === 0 ? 'destaque' : ''}" title="${esc(i.forma)}: ${fmtMoeda(i.total)} (${pct.toFixed(1).replace('.', ',')}%, ${i.qtd} nota(s))">
+          <span class="grafico-rotulo">${esc(i.forma)}</span>
+          <span class="grafico-valor">${fmtMoeda(i.total)}<small>${pct.toFixed(1).replace('.', ',')}% · ${i.qtd} nota(s)</small></span>
+          <span class="grafico-track" aria-hidden="true"><span class="grafico-barra" style="--largura:${((i.total / max) * 100).toFixed(1)}%;--atraso:${idx * 60}ms"></span></span>
+        </li>`;
+        })
+        .join('')}
+    </ul>
+    <p class="campo-dica">Conta só notas sem conta vinculada — as vinculadas já entram pelas contas pagas/recebidas.</p>`;
+}
+
+function textoResumo({ titulo, dataReferencia, resumo, notas, contado = null, observacoes = '' }) {
+  const r = resumo || {};
+  const linhas = [
+    titulo,
+    `Dia: ${fmtDia(dataReferencia)}`,
+    `Saldo inicial: ${fmtMoeda(r.saldo_inicial)}`,
+    `Notas do dia: − ${fmtMoeda(r.total_notas)}`,
+    `Contas pagas: − ${fmtMoeda(r.total_contas_pagas)}`,
+    `Contas recebidas: + ${fmtMoeda(r.total_contas_recebidas)}`,
+    `Entradas manuais: + ${fmtMoeda(r.total_entradas_manuais)}`,
+    `Saídas manuais: − ${fmtMoeda(r.total_saidas_manuais)}`,
+    `Saldo previsto: ${fmtMoeda(r.saldo_final)}`,
+  ];
+  const formas = porFormaPagamento(notas);
+  if (formas.length) {
+    linhas.push('Notas por forma de pagamento:');
+    for (const i of formas) linhas.push(`• ${i.forma}: ${fmtMoeda(i.total)} (${i.qtd} nota(s))`);
+  }
+  if (contado !== null && contado !== undefined && contado !== '') {
+    const diferenca = arredondar(Number(contado) - (Number(r.saldo_final) || 0));
+    linhas.push(`Valor contado: ${fmtMoeda(contado)}`);
+    linhas.push(`Diferença: ${fmtDiferenca(diferenca)} (${rotuloDiferenca(diferenca)})`);
+  }
+  if (observacoes) linhas.push(`Obs.: ${observacoes}`);
+  return linhas.join('\n');
+}
+
+async function copiarTexto(texto) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(texto);
+      return true;
+    }
+    throw new Error('clipboard indisponível');
+  } catch {
+    try {
+      const area = document.createElement('textarea');
+      area.value = texto;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
 }
 
 function tagTipo(tipo) {
@@ -89,7 +206,7 @@ function listaHistorico(historico) {
     <div class="caixa-historico">
       ${historico
         .map(
-          (c) => `
+          (c, idx) => `
         <details class="caixa-hist-item">
           <summary>
             <span class="caixa-hist-dia">${fmtDia(c.data_referencia)}</span>
@@ -105,6 +222,10 @@ function listaHistorico(historico) {
             ${linhaResumo('Saídas manuais', c.total_saidas_manuais, '', 'saida')}
             ${linhaResumo('Saldo final', c.saldo_final, '', 'total')}
             ${c.observacoes ? `<p class="campo-dica">${esc(c.observacoes)}</p>` : ''}
+            <div class="caixa-hist-acoes">
+              <button class="btn btn-secundario btn-pequeno" type="button" data-copiar-hist="${idx}">${icon('copiar', 15)} Copiar resumo</button>
+              <button class="btn btn-fantasma btn-pequeno btn-excluir-caixa" type="button" data-excluir-hist="${idx}">${icon('lixeira', 15)} Excluir caixa</button>
+            </div>
           </div>
         </details>`
         )
@@ -133,6 +254,8 @@ function seletorEmpresa(dados) {
 }
 
 function formularioAbrir(dados) {
+  const ultimo = (dados.historico || [])[0];
+  const sugerido = ultimo ? Number(ultimo.saldo_final) || 0 : 0;
   return `
     <section class="card">
       <h2>Abrir caixa</h2>
@@ -140,7 +263,8 @@ function formularioAbrir(dados) {
       <form class="caixa-form" data-form-abrir>
         <div class="campo">
           <label>Saldo inicial (R$)</label>
-          <input name="saldo_inicial" type="number" inputmode="decimal" step="0.01" min="0" value="0" required />
+          <input name="saldo_inicial" type="text" inputmode="decimal" autocomplete="off" value="${esc(fmtValorInput(sugerido) || '0')}" required />
+          ${ultimo ? `<p class="campo-dica">Sugerido pelo fechamento de ${fmtDia(ultimo.data_referencia)} (${fmtMoeda(sugerido)}). Pode alterar.</p>` : ''}
         </div>
         <div class="campo">
           <label>Data de referência</label>
@@ -163,8 +287,10 @@ function caixaAberto(dados) {
   const entradas = (r.total_contas_recebidas || 0) + (r.total_entradas_manuais || 0);
   const saidas = (r.total_notas || 0) + (r.total_contas_pagas || 0) + (r.total_saidas_manuais || 0);
   const lancamentos = c.lancamentos || [];
+  const diaAnterior = dados.hoje && c.data_referencia && String(c.data_referencia).slice(0, 10) < String(dados.hoje).slice(0, 10);
 
   return `
+    ${diaAnterior ? `<div class="aviso aviso-ia caixa-alerta" role="alert">${icon('alerta', 19)}<div><strong>Caixa de dia anterior ainda aberto.</strong> A referência é ${fmtDia(c.data_referencia)} e hoje é ${fmtDia(dados.hoje)}. Confira e feche este caixa antes de abrir o de hoje.</div></div>` : ''}
     <section class="cards-stats caixa-stats">
       <div class="stat"><span class="stat-label">Saldo inicial</span><strong>${fmtMoeda(r.saldo_inicial)}</strong></div>
       <div class="stat"><span class="stat-label">Entradas</span><strong class="entrada">${fmtMoeda(entradas)}</strong></div>
@@ -196,7 +322,15 @@ function caixaAberto(dados) {
     </section>
 
     <section class="card">
+      <h2>Notas por forma de pagamento</h2>
+      ${graficoFormasPagamento(c.notas || [])}
+    </section>
+
+    <section class="card">
       <h2>Lançamento manual</h2>
+      <div class="caixa-rapidos" role="group" aria-label="Lançamentos rápidos">
+        ${RAPIDOS.map((item, idx) => `<button class="chip-rapido" type="button" data-rapido="${idx}">${esc(item.rotulo)}<small>${item.tipo === 'entrada' ? 'entrada' : 'saída'}</small></button>`).join('')}
+      </div>
       <form class="caixa-form" data-form-lanc>
         <div class="campo">
           <label>Tipo</label>
@@ -211,7 +345,7 @@ function caixaAberto(dados) {
         </div>
         <div class="campo">
           <label>Valor (R$)</label>
-          <input name="valor" type="number" inputmode="decimal" step="0.01" min="0.01" required />
+          <input name="valor" type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 50,00" required />
         </div>
         <div class="campo-acao">
           <button class="btn btn-secundario" type="submit">${icon('mais', 17)} Adicionar</button>
@@ -251,12 +385,23 @@ function caixaAberto(dados) {
 
     <section class="card caixa-fechamento">
       <h2>Fechar caixa</h2>
-      <p>Confira o saldo de <strong>${fmtMoeda(r.saldo_final)}</strong>. Ao fechar, o resumo fica registrado no histórico e não pode ser alterado.</p>
-      <div class="campo">
-        <label>Observações do fechamento (opcional)</label>
-        <input data-obs-fechar maxlength="500" placeholder="Ex.: diferença de caixa, conferido por…" />
+      <p>Saldo previsto de <strong>${fmtMoeda(r.saldo_final)}</strong>. Conte o dinheiro e informe abaixo para ver a diferença. Ao fechar, o resumo fica registrado no histórico e não pode ser alterado.</p>
+      <div class="caixa-form caixa-form-fechar">
+        <div class="campo">
+          <label>Valor contado (R$)</label>
+          <input data-valor-contado type="text" inputmode="decimal" autocomplete="off" placeholder="Ex.: 1.250,00" />
+        </div>
+        <div class="campo">
+          <label>Observações do fechamento (opcional)</label>
+          <input data-obs-fechar maxlength="500" placeholder="Ex.: conferido por…" />
+        </div>
       </div>
-      <button class="btn btn-primario" type="button" data-fechar>${icon('check', 17)} Fechar caixa</button>
+      <div class="caixa-diferenca" data-diferenca aria-live="polite">Informe o valor contado para conferir a diferença.</div>
+      <div class="caixa-fechamento-acoes">
+        <button class="btn btn-primario" type="button" data-fechar>${icon('check', 17)} Fechar caixa</button>
+        <button class="btn btn-secundario" type="button" data-copiar-resumo>${icon('copiar', 16)} Copiar resumo</button>
+        <button class="btn btn-fantasma btn-excluir-caixa" type="button" data-excluir-aberto>${icon('lixeira', 16)} Excluir caixa</button>
+      </div>
     </section>`;
 }
 
@@ -336,12 +481,17 @@ export async function renderCaixa(main) {
       const form = e.currentTarget;
       const fd = new FormData(form);
       const botao = form.querySelector('button[type="submit"]');
+      const saldoInicial = numeroBR(fd.get('saldo_inicial'));
+      if (saldoInicial < 0) {
+        toast('O saldo inicial não pode ser negativo.', 'erro');
+        return;
+      }
       if (botao) botao.disabled = true;
       try {
         await api('/api/caixa/abrir', {
           method: 'POST',
           body: JSON.stringify({
-            saldo_inicial: Number(fd.get('saldo_inicial') || 0),
+            saldo_inicial: saldoInicial,
             data_referencia: fd.get('data_referencia') || '',
             observacoes: fd.get('observacoes') || '',
             empresa_id: empresaId() || undefined,
@@ -360,6 +510,12 @@ export async function renderCaixa(main) {
       const form = e.currentTarget;
       const fd = new FormData(form);
       const botao = form.querySelector('button[type="submit"]');
+      const valor = numeroBR(fd.get('valor'));
+      if (!(valor > 0)) {
+        toast('Informe um valor maior que zero. Ex.: 50,00', 'erro');
+        form.querySelector('[name="valor"]')?.focus();
+        return;
+      }
       if (botao) botao.disabled = true;
       try {
         await api('/api/caixa/lancamentos', {
@@ -368,7 +524,7 @@ export async function renderCaixa(main) {
             caixa_id: dados.aberto?.id,
             tipo: fd.get('tipo') || 'entrada',
             descricao: fd.get('descricao') || '',
-            valor: Number(fd.get('valor') || 0),
+            valor,
             empresa_id: empresaId() || undefined,
           }),
         });
@@ -380,9 +536,116 @@ export async function renderCaixa(main) {
       }
     });
 
+    main.querySelectorAll('[data-rapido]').forEach((botao) =>
+      botao.addEventListener('click', () => {
+        const item = RAPIDOS[Number(botao.dataset.rapido)];
+        const form = main.querySelector('[data-form-lanc]');
+        if (!item || !form) return;
+        const selectTipo = form.querySelector('[name="tipo"]');
+        for (const opcao of selectTipo.options || []) opcao.selected = opcao.value === item.tipo;
+        form.querySelector('[name="descricao"]').value = item.descricao;
+        const campoValor = form.querySelector('[name="valor"]');
+        campoValor.focus?.();
+        campoValor.select?.();
+      })
+    );
+
+    const previsto = () => Number(dados.aberto?.resumo?.saldo_final) || 0;
+    const campoContado = main.querySelector('[data-valor-contado]');
+    const caixaDiferenca = main.querySelector('[data-diferenca]');
+    const atualizarDiferenca = () => {
+      if (!campoContado || !caixaDiferenca) return;
+      const bruto = campoContado.value.trim();
+      caixaDiferenca.className = 'caixa-diferenca';
+      if (!bruto) {
+        caixaDiferenca.textContent = 'Informe o valor contado para conferir a diferença.';
+        return;
+      }
+      const diferenca = arredondar(numeroBR(bruto) - previsto());
+      const rotulo = rotuloDiferenca(diferenca);
+      caixaDiferenca.classList.add(rotulo);
+      caixaDiferenca.innerHTML =
+        rotulo === 'zerado'
+          ? `<strong>Diferença zerada.</strong> O contado bate com o saldo previsto de ${fmtMoeda(previsto())}.`
+          : `<strong>${rotulo === 'sobra' ? 'Sobra' : 'Falta'} de ${fmtMoeda(Math.abs(diferenca))}.</strong> Contado ${fmtMoeda(numeroBR(bruto))} contra ${fmtMoeda(previsto())} previstos (diferença ${fmtDiferenca(diferenca)}).`;
+    };
+    campoContado?.addEventListener('input', atualizarDiferenca);
+
+    const copiarResumo = async (texto) => {
+      const ok = await copiarTexto(texto);
+      toast(ok ? 'Resumo copiado. É só colar onde quiser.' : 'Não consegui copiar automaticamente neste navegador.', ok ? 'ok' : 'erro');
+    };
+
+    main.querySelector('[data-copiar-resumo]')?.addEventListener('click', () => {
+      const c = dados.aberto;
+      if (!c) return;
+      const bruto = campoContado?.value.trim();
+      copiarResumo(
+        textoResumo({
+          titulo: `Caixa${dados.empresa_nome ? ` · ${dados.empresa_nome}` : ''}`,
+          dataReferencia: c.data_referencia,
+          resumo: c.resumo,
+          notas: c.notas,
+          contado: bruto ? numeroBR(bruto) : null,
+          observacoes: main.querySelector('[data-obs-fechar]')?.value.trim() || '',
+        })
+      );
+    });
+
+    main.querySelectorAll('[data-copiar-hist]').forEach((botao) =>
+      botao.addEventListener('click', () => {
+        const c = (dados.historico || [])[Number(botao.dataset.copiarHist)];
+        if (!c) return;
+        copiarResumo(
+          textoResumo({
+            titulo: `Fechamento de caixa${dados.empresa_nome ? ` · ${dados.empresa_nome}` : ''}`,
+            dataReferencia: c.data_referencia,
+            resumo: c,
+            notas: [],
+            observacoes: c.observacoes || '',
+          })
+        );
+      })
+    );
+
+    const excluirCaixaUI = async (caixa, saldo, aberto) => {
+      if (!caixa) return;
+      const ok = await confirmar({
+        titulo: 'Excluir este caixa?',
+        texto: `Caixa de ${fmtDia(caixa.data_referencia)} (${aberto ? 'aberto' : 'fechado'}), saldo de ${fmtMoeda(saldo)}. Os lançamentos manuais dele também serão excluídos. Notas e contas não são apagadas. Não dá para desfazer.`,
+        confirmar: 'Excluir caixa',
+        perigo: true,
+      });
+      if (!ok) return;
+      try {
+        const qs = queryEmpresa();
+        await api(`/api/caixa/${caixa.id}${qs}`, { method: 'DELETE' });
+        toast('Caixa excluído.');
+        await recarregar();
+      } catch (erro) {
+        toast(erro.message, 'erro');
+      }
+    };
+
+    main.querySelector('[data-excluir-aberto]')?.addEventListener('click', () =>
+      excluirCaixaUI(dados.aberto, previsto(), true)
+    );
+    main.querySelectorAll('[data-excluir-hist]').forEach((botao) =>
+      botao.addEventListener('click', () => {
+        const c = (dados.historico || [])[Number(botao.dataset.excluirHist)];
+        excluirCaixaUI(c, c?.saldo_final, false);
+      })
+    );
+
     main.querySelectorAll('[data-apagar-lanc]').forEach((botao) =>
       botao.addEventListener('click', async () => {
-        if (!confirm('Excluir este lançamento?')) return;
+        const ok = await confirmar({
+          titulo: 'Excluir lançamento?',
+          texto: 'Este lançamento manual sai do caixa e o saldo é recalculado.',
+          confirmar: 'Excluir',
+          perigo: true,
+        });
+        if (!ok) return;
         try {
           const qs = new URLSearchParams({ caixa_id: String(dados.aberto?.id || '') });
           if (estado.admin && estado.empresaSel) qs.set('empresa_id', estado.empresaSel);
@@ -396,14 +659,34 @@ export async function renderCaixa(main) {
     );
 
     main.querySelector('[data-fechar]')?.addEventListener('click', async (e) => {
-      if (!confirm('Fechar o caixa agora? O resumo será gravado no histórico.')) return;
-      e.currentTarget.disabled = true;
+      const botao = e.currentTarget;
+      const bruto = campoContado?.value.trim() || '';
+      const contado = bruto ? numeroBR(bruto) : null;
+      const diferenca = contado === null ? null : arredondar(contado - previsto());
+      const texto =
+        contado === null
+          ? `Saldo previsto de ${fmtMoeda(previsto())}, sem valor contado informado. O resumo será gravado no histórico e não poderá ser alterado.`
+          : `Saldo previsto: ${fmtMoeda(previsto())}. Valor contado: ${fmtMoeda(contado)}. Diferença: ${fmtDiferenca(diferenca)} (${rotuloDiferenca(diferenca)}). O resumo será gravado no histórico e não poderá ser alterado.`;
+      const ok = await confirmar({
+        titulo: 'Fechar o caixa agora?',
+        texto,
+        confirmar: 'Fechar caixa',
+        perigo: false,
+      });
+      if (!ok) return;
+      botao.disabled = true;
+      const obsUsuario = main.querySelector('[data-obs-fechar]')?.value.trim() || '';
+      const conferencia =
+        contado === null
+          ? ''
+          : `Conferência: contado ${fmtMoeda(contado)} · previsto ${fmtMoeda(previsto())} · diferença ${fmtDiferenca(diferenca)} (${rotuloDiferenca(diferenca)}).`;
+      const observacoes = [conferencia, obsUsuario].filter(Boolean).join(' ').slice(0, 500);
       try {
         await api('/api/caixa/fechar', {
           method: 'POST',
           body: JSON.stringify({
             caixa_id: dados.aberto?.id,
-            observacoes: main.querySelector('[data-obs-fechar]')?.value || '',
+            observacoes,
             empresa_id: empresaId() || undefined,
           }),
         });
@@ -411,7 +694,7 @@ export async function renderCaixa(main) {
         await recarregar();
       } catch (erro) {
         toast(erro.message, 'erro');
-        e.currentTarget.disabled = false;
+        botao.disabled = false;
       }
     });
   };

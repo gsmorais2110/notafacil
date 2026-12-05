@@ -45,6 +45,7 @@ import {
   abrirCaixa,
   adicionarLancamento,
   excluirLancamento,
+  excluirCaixa,
   resumoCaixa,
   fecharCaixa,
   hojeBrasilISO,
@@ -1023,6 +1024,15 @@ async function rotear(req, res) {
   }
 
   const caixaMatch = caminho.match(/^\/api\/caixa\/(\d+)$/);
+  if (caixaMatch && metodo === 'DELETE') {
+    limitarAcao(req, limitadorAcoes, 'caixa-excluir');
+    const empresa = await empresaDoCaixa(req, req.admin ? url.searchParams.get('empresa_id') : req.empresaId);
+    const ok = await excluirCaixa(db, empresa.id, Number(caixaMatch[1]));
+    if (!ok) throw new HttpError(404, 'Caixa não encontrado.');
+    responderJson(res, 200, { ok: true });
+    return;
+  }
+
   if (caixaMatch && metodo === 'GET') {
     const empresa = await empresaDoCaixa(req, req.admin ? url.searchParams.get('empresa_id') : req.empresaId);
     const caixa = await obterCaixa(db, empresa.id, Number(caixaMatch[1]));

@@ -1923,6 +1923,48 @@ button, [role="button"], .chip, .menu-botao, .sidebar-fechar, .btn, .btn-icone, 
 .caixa-fechamento { border-color: var(--acento); }
 .caixa-fechamento > p { color: var(--tinta-2); margin: 8px 0 12px; }
 .caixa-fechamento > .campo { margin-bottom: 12px; }
+.caixa-alerta { margin-bottom: 16px; }
+.caixa-rapidos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip-rapido {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--linha-forte);
+  border-radius: 999px;
+  background: var(--superficie);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chip-rapido small { color: var(--fraco); font-size: 0.75rem; font-weight: 400; }
+@media (hover: hover) and (pointer: fine) {
+  .chip-rapido:hover { border-color: var(--acento); background: var(--acento-claro); }
+}
+.caixa-form-fechar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.caixa-diferenca {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--linha-forte);
+  border-radius: 12px;
+  color: var(--tinta-2);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.caixa-diferenca.sobra { border-style: solid; border-color: var(--acento); background: var(--acento-claro); color: var(--acento-texto); }
+.caixa-diferenca.falta { border-style: solid; border-color: var(--vermelho); background: var(--vermelho-claro); color: var(--vermelho); }
+.caixa-diferenca.zerado { border-style: solid; border-color: var(--acento); background: var(--acento-claro); color: var(--acento-texto); }
+.caixa-fechamento-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+.caixa-fechamento-acoes .btn { min-height: 44px; }
+.btn-excluir-caixa { color: var(--vermelho); margin-left: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .btn-excluir-caixa:hover { background: var(--vermelho-claro); }
+}
+.caixa-hist-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.caixa-hist-acoes .btn { min-height: 44px; }
 
 .caixa-historico { display: grid; gap: 8px; margin-top: 10px; }
 .caixa-hist-item {
@@ -1953,7 +1995,8 @@ button, [role="button"], .chip, .menu-botao, .sidebar-fechar, .btn, .btn-icone, 
 .caixa-hist-corpo .campo-dica { margin-top: 8px; }
 
 @media (max-width: 720px) {
-  .caixa-form { grid-template-columns: 1fr; }
+  .caixa-form, .caixa-form-fechar { grid-template-columns: 1fr; }
+  .btn-excluir-caixa { margin-left: 0; }
   .caixa-mov-item { align-items: flex-start; flex-wrap: wrap; }
   .caixa-mov-item em { flex-basis: 100%; }
   .caixa-hist-info { display: none; }

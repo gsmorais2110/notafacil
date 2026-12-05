@@ -1347,6 +1347,17 @@ export async function excluirLancamento(db, empresaId, caixaId, lancamentoId) {
   return Boolean(rowCount);
 }
 
+export async function excluirCaixa(db, empresaId, caixaId) {
+  const caixa = await obterCaixa(db, empresaId, caixaId);
+  if (!caixa) return false;
+  await db.consultar('DELETE FROM notafacil_caixa_lancamentos WHERE caixa_id = $1', [caixaId]);
+  const { rowCount } = await db.consultar(
+    'DELETE FROM notafacil_caixas WHERE id = $1 AND empresa_id = $2',
+    [caixaId, empresaId]
+  );
+  return Boolean(rowCount);
+}
+
 async function lancamentosDoCaixa(db, caixaId) {
   const { rows } = await db.consultar(
     'SELECT * FROM notafacil_caixa_lancamentos WHERE caixa_id = \$1 ORDER BY id ASC',
