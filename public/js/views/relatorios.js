@@ -61,21 +61,69 @@ function opcoes(lista, selecionado) {
     .join('');
 }
 
-function graficoBarras(itens, formatar, destaque = -1) {
+function fmtPercentual(parte, soma) {
+  if (!soma) return '0%';
+  const pct = (parte / soma) * 100;
+  return `${pct.toLocaleString('pt-BR', { maximumFractionDigits: pct < 10 ? 1 : 0 })}%`;
+}
+
+function fmtEixo(valor) {
+  if (!valor) return 'R$ 0';
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(valor);
+}
+
+// Top N + "Outras" agregando o restante, para nada sumir do gráfico.
+function agruparOutras(itens, limite = 7) {
+  const ordenados = [...itens].sort((a, b) => b.total - a.total);
+  if (ordenados.length <= limite + 1) return ordenados;
+  const resto = ordenados.slice(limite);
+  return [
+    ...ordenados.slice(0, limite),
+    {
+      rotulo: 'Outras',
+      total: resto.reduce((s, i) => s + i.total, 0),
+      qtd: resto.reduce((s, i) => s + (i.qtd || 0), 0),
+      outras: true,
+    },
+  ];
+}
+
+function graficoBarras(itens, formatar) {
   if (!itens.length) return '<p class="campo-dica">Sem dados no período.</p>';
   const max = Math.max(1, ...itens.map((i) => i.total));
+  const soma = itens.reduce((s, i) => s + i.total, 0);
+  const maior = itens.reduce((melhor, i, idx) => (i.total > itens[melhor].total ? idx : melhor), 0);
   return `
-    <div class="grafico">
+    <ul class="grafico">
       ${itens
-        .map(
-          (i, idx) => `
-        <div class="grafico-linha ${idx === destaque ? 'atual' : ''}">
-          <span class="grafico-rotulo" title="${esc(i.rotulo)}">${esc(i.rotulo)}</span>
-          <span class="grafico-track"><span class="grafico-barra" style="width:${((i.total / max) * 100).toFixed(1)}%"></span></span>
-          <span class="grafico-valor">${formatar(i.total)}</span>
-        </div>`
-        )
+        .map((i, idx) => {
+          const pct = fmtPercentual(i.total, soma);
+          const qtd = i.qtd ? `${i.qtd} ${i.qtd === 1 ? 'nota' : 'notas'}` : '';
+          const detalhe = [pct, qtd].filter(Boolean).join(' · ');
+          const classes = [
+            'grafico-linha',
+            idx === maior ? 'destaque' : '',
+            i.atual ? 'atual' : '',
+            i.outras ? 'outras' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return `
+        <li class="${classes}" title="${esc(i.rotulo)}: ${esc(formatar(i.total))} (${esc(detalhe)})">
+          <span class="grafico-rotulo">${esc(i.rotulo)}${i.atual ? ' <span class="grafico-tag">mês atual</span>' : ''}</span>
+          <span class="grafico-valor">${formatar(i.total)}<small>${esc(detalhe)}</small></span>
+          <span class="grafico-track" aria-hidden="true"><span class="grafico-barra" style="--largura:${((i.total / max) * 100).toFixed(1)}%;--atraso:${idx * 40}ms"></span></span>
+        </li>`;
+        })
         .join('')}
+    </ul>
+    <div class="grafico-eixo" aria-hidden="true">
+      <span>${fmtEixo(0)}</span><span>${fmtEixo(max / 2)}</span><span>${fmtEixo(max)}</span>
     </div>`;
 }
 
@@ -283,8 +331,16 @@ export async function renderRelatorios(main) {
     }
 
     const t = dados.total || {};
-    const porMes = (dados.porMes || []).map((m) => ({ rotulo: fmtMesLongo(m.chave), total: m.total, qtd: m.qtd }));
-    const porCategoria = (dados.porCategoria || []).map((m) => ({ rotulo: m.chave, total: m.total, qtd: m.qtd }));
+    const mesAtual = hojeISO().slice(0, 7);
+    const porMes = (dados.porMes || []).map((m) => ({
+      rotulo: fmtMesLongo(m.chave),
+      total: m.total,
+      qtd: m.qtd,
+      atual: m.chave === mesAtual,
+    }));
+    const porCategoria = agruparOutras(
+      (dados.porCategoria || []).map((m) => ({ rotulo: m.chave, total: m.total, qtd: m.qtd }))
+    );
     const porTipo = (dados.porTipo || []).map((m) => ({ rotulo: m.chave, total: m.total, qtd: m.qtd }));
     const csvHref = `/api/exportar.csv${qs ? `?${qs}` : ''}`;
 
@@ -362,7 +418,7 @@ export async function renderRelatorios(main) {
 
         <div class="rel-graficos">
           <section class="card"><h2>Por mês</h2>${graficoBarras(porMes, fmtMoeda)}</section>
-          <section class="card"><h2>Por categoria</h2>${graficoBarras(porCategoria.slice(0, 8), fmtMoeda)}</section>
+          <section class="card"><h2>Por categoria</h2>${graficoBarras(porCategoria, fmtMoeda)}</section>
           <section class="card"><h2>Por tipo de nota</h2>${graficoBarras(porTipo, fmtMoeda)}</section>
         </div>
       </div>`;

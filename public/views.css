@@ -1321,23 +1321,110 @@
 
 .rel-stats .stat strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
 
-.rel-graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.rel-graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; }
 
 .rel-graficos .card h2 { font-size: 1rem; margin-bottom: 12px; }
 
-.grafico { display: flex; flex-direction: column; gap: 8px; }
+/* Gráficos de barras: verde da identidade, maior valor e mês atual em
+   verde cheio, demais em verde claro. Rótulo e valor na primeira linha,
+   barra em largura total embaixo — nada trunca nem estoura no celular. */
+.grafico { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 
-.grafico-linha { display: grid; grid-template-columns: minmax(90px, 1.2fr) 2fr auto; gap: 10px; align-items: center; }
+.grafico-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "rotulo valor" "track track";
+  column-gap: 12px;
+  row-gap: 5px;
+  align-items: baseline;
+  min-width: 0;
+}
 
-.grafico-rotulo { font-size: 0.875rem; color: var(--tinta-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grafico-rotulo { grid-area: rotulo; font-size: 0.875rem; color: var(--tinta-2); overflow-wrap: anywhere; }
 
-.grafico-track { background: var(--fundo-2); border-radius: 999px; height: 10px; overflow: hidden; }
+.grafico-linha.destaque .grafico-rotulo,
+.grafico-linha.atual .grafico-rotulo { color: var(--tinta); font-weight: 600; }
 
-.grafico-barra { display: block; height: 100%; background: var(--linha-forte); border-radius: 999px; }
+.grafico-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--acento);
+  border-radius: 999px;
+  color: var(--acento-texto);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
 
+.grafico-valor {
+  grid-area: valor;
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--tinta);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.grafico-valor small { display: block; font-size: 0.75rem; font-weight: 400; color: var(--fraco); }
+
+.grafico-track {
+  grid-area: track;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background:
+    linear-gradient(to right, transparent calc(50% - 0.5px), var(--linha) calc(50% - 0.5px), var(--linha) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    var(--fundo-2);
+}
+
+.grafico-barra {
+  display: block;
+  height: 100%;
+  width: var(--largura, 0%);
+  min-width: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--acento) 42%, var(--superficie));
+  animation: grafico-crescer 0.5s ease-out var(--atraso, 0ms) both;
+  transition: background-color 0.15s ease;
+}
+
+.grafico-linha:hover .grafico-barra { background: color-mix(in srgb, var(--acento) 68%, var(--superficie)); }
+
+.grafico-linha.destaque .grafico-barra,
 .grafico-linha.atual .grafico-barra { background: var(--acento); }
 
-.grafico-valor { font-size: 0.875rem; font-variant-numeric: tabular-nums; color: var(--tinta-2); text-align: right; white-space: nowrap; }
+.grafico-linha.destaque:hover .grafico-barra,
+.grafico-linha.atual:hover .grafico-barra { background: var(--acento-forte); }
+
+/* "Outras" é agregado: listras discretas sinalizam que não é uma categoria só. */
+.grafico-linha.outras .grafico-barra {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--acento) 34%, var(--superficie)) 0 6px,
+    color-mix(in srgb, var(--acento) 18%, var(--superficie)) 6px 12px
+  );
+}
+
+@keyframes grafico-crescer {
+  from { width: 0; }
+  to { width: var(--largura, 0%); }
+}
+
+.grafico-eixo {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--linha);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--fraco);
+  white-space: nowrap;
+}
 
 
 /* Relatorio para contabilidade -------------------------------------------- */
