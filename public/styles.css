@@ -1596,40 +1596,11 @@ textarea {
     pointer-events: none;
   }
 
-  .botao-nova-mobile {
+  /* O container ignora toques; o botão em si precisa recebê-los. */
+  .acao-inferior > a,
+  .acao-inferior > button {
     pointer-events: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
     min-height: 54px;
-    padding: 0 22px 0 14px;
-    border-radius: 999px;
-    background: var(--acento);
-    color: var(--color-on-accent, #ffffff);
-    font-size: 0.95rem;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow: 0 16px 34px -14px rgba(21, 94, 67, 0.6), 0 2px 0 rgba(255, 255, 255, 0.14) inset;
-    transition: transform 0.12s ease-out;
-  }
-
-  .botao-nova-mobile:active {
-    transform: scale(0.97);
-  }
-
-  .botao-nova-icone {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.16);
-  }
-
-  .botao-nova-icone svg {
-    width: 19px;
-    height: 19px;
   }
 
   .menu-botao {
@@ -1760,10 +1731,10 @@ body { overscroll-behavior: none; }
 }
 
 /* Resposta instantanea no toque e sem disparar dois toques */
-button, a, [role="button"], .btn, .chip, .botao-nova-mobile, .menu-botao, .sidebar-fechar, .btn-icone, .sair-link {
+button, a, [role="button"], .btn, .chip, .menu-botao, .sidebar-fechar, .btn-icone, .sair-link {
   touch-action: manipulation;
 }
-button, [role="button"], .chip, .botao-nova-mobile, .menu-botao, .sidebar-fechar, .btn, .btn-icone, .sair-link {
+button, [role="button"], .chip, .menu-botao, .sidebar-fechar, .btn, .btn-icone, .sair-link {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -1777,7 +1748,6 @@ button, [role="button"], .chip, .botao-nova-mobile, .menu-botao, .sidebar-fechar
   /* alvos de toque minimos */
   .btn-icone { min-width: 44px; min-height: 44px; }
   .btn-pequeno { min-height: 44px; }
-  .botao-nova-mobile { min-height: 54px; }
 }
 
 
