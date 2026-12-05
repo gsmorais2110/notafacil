@@ -115,7 +115,7 @@ export async function renderConfig(main) {
           <div class="divisor"></div>
           <p class="campo-dica" style="display:flex;gap:8px;align-items:flex-start">
             ${icon('info', 17)}
-            <span>A foto é enviada ao provedor escolhido somente quando você toca em <strong>Analisar com IA</strong>. A chave fica salva no banco local <span class="mono">data/notafacil.db</span> e nunca é exibida novamente.</span>
+            <span>A foto é enviada ao provedor escolhido assim que você anexa a nota, para leitura automática. A chave fica salva no banco local <span class="mono">data/notafacil.db</span> e nunca é exibida novamente.</span>
           </p>
         </section>
 

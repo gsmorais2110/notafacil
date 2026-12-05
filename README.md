@@ -91,7 +91,7 @@ Abra **Ajustes** e escolha um provedor. O sistema usa a API de chat compatível 
 
 Depois de preencher, use **Testar conexão** e **Salvar**.
 
-O modelo precisa **aceitar imagens** (visão). Ao tocar em **Analisar com IA**, a foto é enviada ao provedor escolhido; nada é enviado em segundo plano.
+O modelo precisa **aceitar imagens** (visão). Ao anexar a foto da nota, ela é enviada ao provedor escolhido para leitura automática; o botão **Analisar novamente** repete a leitura quando você quiser. O botão **Salvar nota** só libera depois de marcar **Dados conferidos**.
 
 ### Dica de velocidade
 

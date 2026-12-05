@@ -35,7 +35,9 @@ function notaVazia() {
     itens: [],
     tributos: { icms: 0, ipi: 0, pis: 0, cofins: 0, iss: 0, total: 0 },
     alertas: [],
-    conferida: true,
+    // Nota nova nasce não conferida: o Salvar só libera após o check em
+    // "Dados conferidos" (inclusive no preenchimento manual, sem IA).
+    conferida: false,
   };
 }
 
@@ -64,6 +66,30 @@ function iniciarStatus() {
 
 function statusAtual() {
   return document.querySelector('[data-status-analise]')?.textContent || 'Lendo a nota…';
+}
+
+// O Salvar só fica disponível com "Dados conferidos" marcado e fora de
+// análise/salvamento. O checkbox é a fonte da verdade enquanto a tela vive;
+// editor.nota.conferida guarda o estado entre re-renderizações.
+function salvarIndisponivel() {
+  return Boolean(editor?.analisando || editor?.salvando || !editor?.nota?.conferida);
+}
+
+function dicaSalvar() {
+  if (editor?.analisando) return 'A IA está lendo a nota…';
+  if (editor?.salvando) return 'Salvando…';
+  if (!editor?.nota?.conferida) return 'Marque Dados conferidos para salvar.';
+  return editor.id ? `Editando a nota #${editor.id}` : 'Dados conferidos. Pode salvar.';
+}
+
+function atualizarSalvar(main) {
+  if (!editor) return;
+  const caixa = main.querySelector('[data-conferida]');
+  if (caixa) editor.nota.conferida = caixa.checked;
+  const botao = main.querySelector('[data-salvar]');
+  if (botao && !editor.salvando) botao.disabled = salvarIndisponivel();
+  const dica = main.querySelector('[data-dica-salvar]');
+  if (dica) dica.textContent = dicaSalvar();
 }
 
 async function blobParaDataUrl(blob) {
@@ -252,7 +278,7 @@ function paginaEditor() {
             ${
               !pronta
                 ? '<p class="campo-dica">Sem IA, preencha os campos ao lado. A foto e os dados continuam sendo salvos normalmente.</p>'
-                : '<p class="campo-dica">A foto só é enviada ao provedor quando você toca em Analisar.</p>'
+                : '<p class="campo-dica">Ao anexar, a foto é enviada ao provedor para leitura automática.</p>'
             }
           </div>
         </section>
@@ -265,10 +291,10 @@ function paginaEditor() {
       </div>
 
       <div class="barra-salvar">
-        <span class="campo-dica">${editor.id ? `Editando a nota #${editor.id}` : 'A foto já está anexada. Revise e salve.'}</span>
+        <span class="campo-dica" id="dica-salvar" data-dica-salvar>${esc(dicaSalvar())}</span>
         <div class="acoes">
           <button class="btn btn-fantasma" type="button" data-cancelar>Cancelar</button>
-          <button class="btn btn-primario btn-salvar" type="button" data-salvar>
+          <button class="btn btn-primario btn-salvar" type="button" data-salvar aria-describedby="dica-salvar" ${salvarIndisponivel() ? 'disabled' : ''}>
             ${icon('check', 18)} Salvar nota
           </button>
         </div>
@@ -322,6 +348,7 @@ function ligar(main) {
   });
 
   main.querySelector('[data-analisar]')?.addEventListener('click', () => analisar(main));
+  main.querySelector('[data-conferida]')?.addEventListener('change', () => atualizarSalvar(main));
   main.querySelector('[data-salvar]')?.addEventListener('click', () => salvar(main));
   main.querySelector('[data-cancelar]')?.addEventListener('click', () => {
     location.hash = editor.id ? `#/nota/${editor.id}` : '#/inicio';
@@ -334,6 +361,10 @@ function ligar(main) {
 }
 
 async function usarArquivo(main, arquivo) {
+  if (editor?.analisando) {
+    toast('Aguarde a leitura terminar para trocar a foto.', 'info');
+    return;
+  }
   try {
     if (!String(arquivo.type || '').startsWith('image/') && !/\.(jpe?g|png|webp|heic|heif)$/i.test(arquivo.name || '')) {
       throw new Error('Escolha um arquivo de imagem.');
@@ -353,7 +384,13 @@ async function usarArquivo(main, arquivo) {
     if (window.innerWidth >= 881) {
       main.querySelector('.editor-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-    toast('Foto pronta. Analise com IA ou preencha os campos.', 'ok');
+    // Leitura automática ao anexar: com IA configurada, analisa sem clique
+    // extra (analisar() já barra disparo duplo). Sem IA, fluxo manual atual.
+    if (aiConfigurada(estado.config?.ai)) {
+      await analisar(main);
+    } else {
+      toast('Foto pronta. Preencha os campos e marque Dados conferidos para salvar.', 'ok');
+    }
   } catch (erro) {
     toast(erro.message || 'Não foi possível usar esta imagem.', 'erro');
   }
@@ -415,10 +452,19 @@ async function analisar(main) {
 }
 
 async function salvar(main) {
-  if (!editor) return;
+  if (!editor || editor.analisando || editor.salvando) return;
 
   const dados = coletarFormulario(editor);
   if (!dados) return;
+
+  if (!dados.conferida) {
+    toast('Marque Dados conferidos para salvar.', 'info');
+    const caixa = main.querySelector('[data-conferida]');
+    caixa?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    caixa?.focus({ preventScroll: true });
+    atualizarSalvar(main);
+    return;
+  }
 
   if (!editor.id && !editor.fotoData) {
     toast('Anexe a foto da nota antes de salvar.', 'erro');
@@ -437,11 +483,13 @@ async function salvar(main) {
     corpo.thumb = editor.thumbData || editor.fotoData;
   }
 
+  editor.salvando = true;
   const botao = main.querySelector('[data-salvar]');
   if (botao) {
     botao.disabled = true;
     botao.innerHTML = '<span class="spinner pequeno" aria-hidden="true"></span> Salvando…';
   }
+  atualizarSalvar(main);
 
   try {
     const resposta = await api(editor.id ? `/api/notas/${editor.id}` : '/api/notas', {
@@ -455,6 +503,7 @@ async function salvar(main) {
     pararStatus();
     location.hash = `#/nota/${nota.id}`;
   } catch (erro) {
+    editor.salvando = false;
     if (erro.status === 409 && erro.dados?.id) {
       editor.nota = { ...editor.nota, ...dados };
       editor.conflito = { id: erro.dados.id };
@@ -465,9 +514,9 @@ async function salvar(main) {
     }
     toast(erro.message, 'erro');
     if (botao) {
-      botao.disabled = false;
       botao.innerHTML = `${icon('check', 18)} Salvar nota`;
     }
+    atualizarSalvar(main);
   }
 }
 
@@ -494,6 +543,7 @@ export async function renderEditor(main, id) {
       thumbData: null,
       novaFoto: false,
       analisando: false,
+      salvando: false,
       analisado: false,
       erroIA: '',
       conflito: null,
@@ -509,6 +559,7 @@ export async function renderEditor(main, id) {
       thumbData: null,
       novaFoto: false,
       analisando: false,
+      salvando: false,
       analisado: false,
       erroIA: '',
       conflito: null,
