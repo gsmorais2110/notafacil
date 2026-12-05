@@ -3,7 +3,7 @@
    ainda não tiver carregado. */
 :root {
   --fundo: var(--color-background-body, #f0f0e0);
-  --fundo-2: var(--color-accent-muted, #e7ead6);
+  --fundo-2: #e2efe8;
   --superficie: var(--color-background-card, #ffffff);
   --superficie-2: var(--color-background-muted, #f0f0e0);
   --tinta: var(--color-text-primary, #3e481d);
@@ -11,10 +11,11 @@
   --fraco: var(--color-text-secondary, #5a6b2a);
   --linha: var(--color-border, #dce3ce);
   --linha-forte: var(--color-border-emphasized, #b7c29e);
-  --acento: var(--color-accent, #3e481d);
-  --acento-forte: color-mix(in srgb, var(--color-accent, #3e481d) 86%, black);
-  --acento-claro: var(--color-background-green, #e3efce);
-  --acento-texto: var(--color-text-accent, #3e481d);
+  /* Verde original do NotaFácil (pré-Astryx/matcha) */
+  --acento: #155e43;
+  --acento-forte: #0f4a34;
+  --acento-claro: #e2efe8;
+  --acento-texto: #0f4a34;
   --ambar: var(--color-text-warning, #836700);
   --ambar-claro: var(--color-warning-muted, #f7ecc8);
   --vermelho: var(--color-text-error, #cc0000);
@@ -183,7 +184,7 @@ textarea {
   border-radius: 12px;
   background: var(--acento);
   color: var(--color-on-accent, #ffffff);
-  box-shadow: 0 5px 14px -6px rgba(62, 72, 29, 0.5);
+  box-shadow: 0 5px 14px -6px rgba(21, 94, 67, 0.5);
   flex: none;
 }
 
@@ -418,6 +419,36 @@ textarea {
 
 .btn:active {
   transform: scale(0.98);
+}
+
+/* Botão de anexar foto: o input de arquivo cobre o label inteiro (não fica
+   display:none nem depende de clique programático, que falha em alguns
+   navegadores mobile). O toque/clique vai direto no input. */
+.btn-anexar {
+  position: relative;
+  cursor: pointer;
+}
+.btn-anexar .input-arquivo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+.btn-anexar:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--acento) 45%, transparent);
+  outline-offset: 2px;
+}
+.btn-anexar[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+.btn-anexar[aria-disabled="true"] .input-arquivo {
+  cursor: not-allowed;
 }
 
 
@@ -1575,14 +1606,14 @@ textarea {
   }
 
   .view {
-    padding: 24px 16px calc(168px + env(safe-area-inset-bottom));
+    padding: 24px 16px calc(104px + env(safe-area-inset-bottom));
   }
 
   .acao-inferior {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(80px + env(safe-area-inset-bottom));
+    bottom: calc(16px + env(safe-area-inset-bottom));
     z-index: 40;
     display: flex;
     justify-content: center;
@@ -1603,7 +1634,7 @@ textarea {
     font-weight: 700;
     letter-spacing: -0.01em;
     border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow: 0 16px 34px -14px rgba(62, 72, 29, 0.6), 0 2px 0 rgba(255, 255, 255, 0.14) inset;
+    box-shadow: 0 16px 34px -14px rgba(21, 94, 67, 0.6), 0 2px 0 rgba(255, 255, 255, 0.14) inset;
     transition: transform 0.12s ease-out;
   }
 
@@ -1665,7 +1696,7 @@ textarea {
   }
 
   .toasts {
-    bottom: calc(152px + env(safe-area-inset-bottom));
+    bottom: calc(88px + env(safe-area-inset-bottom));
     left: 16px;
     right: 16px;
     max-width: none;

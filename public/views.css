@@ -1129,7 +1129,7 @@
   }
 
   .barra-salvar {
-    bottom: calc(80px + env(safe-area-inset-bottom));
+    bottom: calc(16px + env(safe-area-inset-bottom));
   }
 
   .detalhe-grade {
@@ -1295,7 +1295,7 @@
 /* Barra de salvar compacta no celular. */
 @media (max-width: 880px) {
   .barra-salvar {
-    bottom: calc(80px + env(safe-area-inset-bottom));
+    bottom: calc(16px + env(safe-area-inset-bottom));
     padding: 8px;
     gap: 8px;
     flex-wrap: nowrap;

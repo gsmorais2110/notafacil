@@ -2,6 +2,29 @@
    Os tokens --color-*, --radius-* e --font-family-* vêm do tema Astryx;
    as telas vanilla herdam os mesmos tokens via styles.css/views.css. */
 
+/* Verde original do NotaFácil (pré-Astryx) como acento do tema matcha:
+   override dos tokens --color-* do Astryx; neutros/fundo matcha ficam. */
+:root,
+[data-astryx-theme="matcha"] {
+  --color-accent: #155e43;
+  --color-accent-muted: rgba(21, 94, 67, 0.08);
+  --color-text-accent: #0f4a34;
+  --color-icon-accent: #155e43;
+  --color-on-accent: #ffffff;
+  --color-background-green: #e2efe8;
+  --color-border-green: #155e43;
+  --color-text-green: #0f4a34;
+  --color-icon-green: #155e43;
+  --color-success: #155e43;
+  --color-success-muted: #e2efe8;
+  --color-text-success: #0f4a34;
+  --color-icon-success: #155e43;
+  --color-on-success: #ffffff;
+  --color-neutral: rgba(21, 94, 67, 0.06);
+  --color-overlay-hover: rgba(21, 94, 67, 0.05);
+  --color-overlay-pressed: rgba(21, 94, 67, 0.1);
+}
+
 body {
   background: var(--color-background-body, #f0f0e0);
   color: var(--color-text-primary, #3e481d);
@@ -26,11 +49,6 @@ body {
   width: 100%;
 }
 
-/* Navegação inferior mobile (TabList do Astryx) */
-.nav-inferior {
-  display: none;
-}
-
 @media (max-width: 880px) {
   .sidebar {
     padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
@@ -41,29 +59,7 @@ body {
     display: none;
   }
 
-  .nav-inferior {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 45;
-    display: block;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-    background: var(--color-background-surface, #fff);
-    border-top: 1px solid var(--color-border, #dce3ce);
-    box-shadow: var(--shadow-med, 0 -2px 12px rgba(62, 72, 29, 0.12));
-  }
-
-  .nav-inferior [role='tablist'] {
-    width: 100%;
-  }
-
-  .nav-inferior [role='tab'],
-  .nav-inferior a {
-    min-height: 52px;
-    font-size: 0.75rem;
-  }
-
-  /* Os offsets de .view, .acao-inferior e .toasts ficam em
+  /* Sem navegação inferior: no celular a navegação é a gaveta lateral.
+     Os offsets de .view, .acao-inferior e .toasts ficam em
      public/styles.css, que carrega depois deste bundle. */
 }

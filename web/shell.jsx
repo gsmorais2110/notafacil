@@ -7,7 +7,6 @@ import {
   SideNavItem,
   SideNavSection,
 } from '@astryxdesign/core/SideNav';
-import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { themes, defaultThemeSlug } from './astryx-themes.js';
 
 // Casca do app em React + Astryx (tema matcha, modo claro).
@@ -123,8 +122,6 @@ const ITENS = [
   { valor: 'contas', rotulo: 'Notas e contas', icone: 'contas' },
   { valor: 'config', rotulo: 'Ajustes', icone: 'config' },
 ];
-
-const ABAS_MOBILE = ['inicio', 'notas', 'caixa', 'relatorios', 'config'];
 
 function secaoDaRota() {
   const bruto = window.location.hash.replace(/^#\/?/, '');
@@ -244,27 +241,6 @@ export default function Shell() {
           <main id="view" className="view" tabIndex={-1} ref={viewRef} />
         </div>
       </div>
-
-      <nav className="nav-inferior" aria-label="Navegação inferior">
-        <TabList
-          value={secao}
-          layout="fill"
-          size="sm"
-          onChange={(valor) => {
-            window.location.hash = `#/${valor}`;
-          }}
-        >
-          {ITENS.filter((item) => ABAS_MOBILE.includes(item.valor)).map((item) => (
-            <Tab
-              key={item.valor}
-              value={item.valor}
-              label={item.rotulo}
-              href={`#/${item.valor}`}
-              icon={<Icone nome={item.icone} tamanho={20} />}
-            />
-          ))}
-        </TabList>
-      </nav>
 
       <div className="acao-inferior">
         <Button

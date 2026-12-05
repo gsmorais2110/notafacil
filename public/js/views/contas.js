@@ -98,8 +98,7 @@ export async function renderContas(main) {
           <div class="acoes">
             <a class="btn btn-secundario" href="#/notas">${icon('lista', 17)} Notas do meu CNPJ</a>
             <button class="btn btn-primario" type="button" data-puxar>${icon('raio', 17)} Puxar das notas</button>
-            <button class="btn btn-primario" type="button" data-puxar-ia>${icon('raio', 17)} Puxar com IA (foto)</button>
-            <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-ia-foto hidden />
+            <label class="btn btn-primario btn-anexar" data-puxar-ia><input class="input-arquivo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-ia-foto aria-label="Puxar com IA (foto)" /><span data-puxar-ia-rotulo>${icon('raio', 17)} Puxar com IA (foto)</span></label>
           </div>
         </div>
 
@@ -162,12 +161,14 @@ export async function renderContas(main) {
       </div>`;
 
     // ---------- eventos ----------
-    main.querySelector('[data-puxar-ia]')?.addEventListener('click', () => main.querySelector('[data-ia-foto]')?.click());
     main.querySelector('[data-ia-foto]')?.addEventListener('change', async (e) => {
       const arquivo = e.target.files && e.target.files[0];
       if (!arquivo) return;
       const botao = main.querySelector('[data-puxar-ia]');
-      if (botao) { botao.disabled = true; botao.dataset.rotulo = botao.innerHTML; botao.innerHTML = 'Analisando com IA…'; }
+      const rotulo = main.querySelector('[data-puxar-ia-rotulo]');
+      if (botao) botao.setAttribute('aria-disabled', 'true');
+      e.target.disabled = true;
+      if (rotulo) { rotulo.dataset.rotulo = rotulo.innerHTML; rotulo.textContent = 'Analisando com IA…'; }
       try {
         const imagem = await paraDataUrl(arquivo);
         const r = await api('/api/contas/ia', { method: 'POST', body: JSON.stringify({ imagem }) });
@@ -179,7 +180,9 @@ export async function renderContas(main) {
         await pintar();
       } catch (erro) {
         toast(erro.message, 'erro');
-        if (botao) { botao.disabled = false; if (botao.dataset.rotulo) botao.innerHTML = botao.dataset.rotulo; }
+        if (botao) botao.removeAttribute('aria-disabled');
+        e.target.disabled = false;
+        if (rotulo && rotulo.dataset.rotulo) rotulo.innerHTML = rotulo.dataset.rotulo;
       } finally {
         e.target.value = '';
       }

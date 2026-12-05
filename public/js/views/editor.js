@@ -173,8 +173,8 @@ function paginaUpload() {
         <h2>Fotografe ou envie a nota</h2>
         <p>Enquadre o cupom inteiro, com o valor total e os tributos visíveis. A foto fica guardada junto com os dados.</p>
         <div class="upload-acoes">
-          <button class="btn btn-primario" type="button" data-camera>${icon('camera', 19)} Tirar foto</button>
-          <button class="btn btn-secundario" type="button" data-galeria>${icon('imagem', 19)} Escolher imagem</button>
+          <label class="btn btn-primario btn-anexar" data-camera><input class="input-arquivo" type="file" accept="image/*" capture="environment" data-input-camera aria-label="Tirar foto" />${icon('camera', 19)} Tirar foto</label>
+          <label class="btn btn-secundario btn-anexar" data-galeria><input class="input-arquivo" type="file" accept="image/*" data-input-galeria aria-label="Escolher imagem" />${icon('imagem', 19)} Escolher imagem</label>
         </div>
         <p class="upload-dica">JPG, PNG ou WebP. A imagem é otimizada antes de salvar. Você também pode arrastar o arquivo para cá.</p>
       </div>
@@ -246,7 +246,7 @@ function paginaEditor() {
                 : `<a class="btn btn-secundario" href="#/config">${icon('ajustes', 18)} Configurar leitura por IA</a>`
             }
             <div class="linha" style="gap:8px">
-              <button class="btn btn-secundario btn-pequeno" type="button" data-galeria>${icon('imagem', 16)} Trocar foto</button>
+              <label class="btn btn-secundario btn-pequeno btn-anexar" data-galeria><input class="input-arquivo" type="file" accept="image/*" data-input-galeria aria-label="Trocar foto" />${icon('imagem', 16)} Trocar foto</label>
               <button class="btn btn-fantasma btn-pequeno" type="button" data-ampliar>${icon('busca', 16)} Ampliar</button>
             </div>
             ${
@@ -280,11 +280,8 @@ function pagina(main) {
   const temFoto = Boolean(editor.fotoUrl);
   main.innerHTML = temFoto ? paginaEditor() : paginaUpload();
 
-  const entradas = `
-    <input type="file" accept="image/*" capture="environment" data-input-camera hidden />
-    <input type="file" accept="image/*" data-input-galeria hidden />`;
-  main.querySelector('.pagina')?.insertAdjacentHTML('beforeend', entradas);
-
+  // Os inputs de arquivo vivem dentro dos labels-botão (ver paginaUpload/
+  // paginaEditor): nada de input hidden acionado por clique programático.
   main.querySelectorAll('[data-input-camera], [data-input-galeria]').forEach((input) => {
     input.addEventListener('change', async () => {
       const arquivo = input.files?.[0];
@@ -296,13 +293,6 @@ function pagina(main) {
 
 function ligar(main) {
   const temFoto = Boolean(editor.fotoUrl);
-
-  main.querySelector('[data-camera]')?.addEventListener('click', () => {
-    main.querySelector('[data-input-camera]')?.click();
-  });
-  main.querySelector('[data-galeria]')?.addEventListener('click', () => {
-    main.querySelector('[data-input-galeria]')?.click();
-  });
 
   if (!temFoto) {
     const dropzone = main.querySelector('[data-dropzone]');
