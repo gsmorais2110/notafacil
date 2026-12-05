@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#3e481d" />
+    <meta name="theme-color" content="#f0f0e0" />
     <meta name="robots" content="noindex" />
     <title>Entrar — NotaFácil</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -17,7 +17,7 @@
         --linha: var(--color-border, #dce3ce);
         --linha-forte: var(--color-border-emphasized, #b7c29e);
         --acento: var(--color-accent, #3e481d);
-        --acento-forte: var(--color-accent, #3e481d);
+        --acento-forte: color-mix(in srgb, var(--color-accent, #3e481d) 86%, black);
         --vermelho: var(--color-text-error, #cc0000);
         --vermelho-claro: var(--color-error-muted, #fde3e3);
         --fonte: var(--font-family-body, "DM Sans", ui-sans-serif, system-ui, sans-serif);
@@ -32,7 +32,7 @@
         background: var(--fundo);
         color: var(--tinta);
         font-family: var(--fonte);
-        font-size: 15px;
+        font-size: 16px;
         line-height: 1.45;
         -webkit-font-smoothing: antialiased;
       }
@@ -50,29 +50,29 @@
         height: 44px;
         display: grid;
         place-items: center;
-        border-radius: 13px;
+        border-radius: 12px;
         background: var(--acento);
         color: var(--color-on-accent, #ffffff);
         box-shadow: var(--shadow-low, 0 8px 18px -10px rgba(62, 72, 29, 0.55));
       }
       .marca strong { display: block; font-size: 1.28rem; letter-spacing: -0.02em; }
-      .marca small { color: var(--fraco); font-size: 0.78rem; }
+      .marca small { color: var(--fraco); font-size: 0.8125rem; }
       .cartao {
         background: var(--superficie);
         border: 1px solid var(--linha);
         border-radius: var(--radius-container, 18px);
-        padding: 26px 24px 22px;
+        padding: 28px 24px 24px;
         box-shadow: 0 1px 2px rgba(30, 28, 23, 0.05), 0 24px 60px -32px rgba(30, 28, 23, 0.4);
       }
-      h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.03em; }
-      .subtitulo { margin: 0 0 20px; color: var(--fraco); font-size: 0.92rem; }
-      label { display: block; font-weight: 600; font-size: 0.83rem; margin-bottom: 6px; }
-      .campo { margin-bottom: 15px; }
+      h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.02em; }
+      .subtitulo { margin: 0 0 20px; color: var(--fraco); font-size: 0.9375rem; line-height: 1.5; }
+      label { display: block; font-weight: 600; font-size: 0.875rem; margin-bottom: 6px; }
+      .campo { margin-bottom: 16px; }
       .campo-senha { position: relative; }
       input {
         width: 100%;
         height: 46px;
-        padding: 0 84px 0 13px;
+        padding: 0 13px;
         border: 1px solid var(--linha-forte);
         border-radius: var(--radius-element, 12px);
         background: var(--color-background-surface, #ffffff);
@@ -80,10 +80,13 @@
         font: inherit;
         font-size: 16px;
       }
+      .campo-senha input { padding-right: 92px; }
+      input { caret-color: var(--acento); }
+      input::placeholder { color: var(--fraco); }
       input:focus {
-        outline: 2px solid var(--color-border-control, #7c8a54);
-        outline-offset: 1px;
+        outline: none;
         border-color: var(--acento);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--acento) 18%, transparent);
       }
       .ver {
         position: absolute;
@@ -94,23 +97,25 @@
         background: transparent;
         color: var(--acento);
         font: inherit;
-        font-size: 0.82rem;
+        font-size: 0.8125rem;
         font-weight: 600;
-        padding: 8px 9px;
+        min-height: 36px;
+        padding: 8px 10px;
         border-radius: 8px;
         cursor: pointer;
       }
       .ver:hover { background: var(--color-background-green, #e3efce); }
-      .dica { margin: 7px 0 0; color: var(--fraco); font-size: 0.78rem; }
+      .dica { margin: 8px 0 0; color: var(--fraco); font-size: 0.8125rem; line-height: 1.45; }
       .erro {
         display: none;
-        margin: 0 0 15px;
-        padding: 10px 12px;
+        margin: 0 0 16px;
+        padding: 12px;
         border: 1px solid var(--color-border-error, #f0b8b8);
-        border-radius: 10px;
+        border-radius: 12px;
         background: var(--vermelho-claro);
         color: var(--vermelho);
-        font-size: 0.86rem;
+        font-size: 0.875rem;
+        line-height: 1.45;
       }
       .erro.visivel { display: block; }
       .btn {
@@ -122,21 +127,24 @@
         color: var(--color-on-accent, #ffffff);
         font: inherit;
         font-size: 1rem;
-        font-weight: 650;
+        font-weight: 600;
         cursor: pointer;
         display: flex;
         align-items: center;
         justify-content: center;
         gap: 8px;
-        transition: background 0.15s ease;
+        transition: background-color 0.15s ease-out, transform 0.12s ease-out;
       }
       .btn:hover { background: var(--acento-forte); }
+      .btn:active { transform: scale(0.99); }
+      .btn:focus-visible, .aba:focus-visible, .ver:focus-visible { outline: 3px solid var(--color-border-control, #7c8a54); outline-offset: 2px; }
       .btn:disabled { opacity: 0.65; cursor: progress; }
       .rodape {
         margin-top: 18px;
         text-align: center;
         color: var(--fraco);
-        font-size: 0.78rem;
+        font-size: 0.8125rem;
+        line-height: 1.5;
       }
       .rodape strong { color: var(--tinta); font-weight: 600; }
       .spinner {
@@ -152,8 +160,8 @@
       @media (max-width: 420px) {
         .cartao { padding: 22px 18px 18px; }
       }
-      .abas { display: flex; gap: 6px; background: var(--color-accent-muted, #e7ead6); padding: 4px; border-radius: 12px; margin: 14px 0 16px; }
-      .aba { flex: 1; border: 0; background: transparent; padding: 9px 10px; border-radius: 9px; font: inherit; font-weight: 600; font-size: 0.9rem; color: var(--fraco); cursor: pointer; }
+      .abas { display: flex; gap: 4px; background: var(--color-accent-muted, #e7ead6); padding: 4px; border-radius: 12px; margin: 16px 0; }
+      .aba { flex: 1; min-height: 44px; border: 0; background: transparent; padding: 10px; border-radius: 9px; font: inherit; font-weight: 600; font-size: 0.9375rem; color: var(--fraco); cursor: pointer; transition: background-color 0.15s ease-out, color 0.15s ease-out; }
       .aba.ativa { background: var(--superficie); color: var(--acento); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
       .dica a { color: var(--acento); font-weight: 600; }
     </style>
@@ -180,8 +188,8 @@
         <p class="erro" id="erro" role="alert"></p>
 
         <div class="abas" role="tablist">
-          <button type="button" class="aba ativa" id="aba-empresa" role="tab">Empresa</button>
-          <button type="button" class="aba" id="aba-admin" role="tab">Administrador</button>
+          <button type="button" class="aba ativa" id="aba-empresa" role="tab" aria-selected="true">Empresa</button>
+          <button type="button" class="aba" id="aba-admin" role="tab" aria-selected="false">Administrador</button>
         </div>
 
         <form id="form-empresa" novalidate>

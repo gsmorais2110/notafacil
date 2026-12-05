@@ -108,6 +108,8 @@
           formEmpresa.hidden = !ativo;
           abaEmpresa.classList.toggle('ativa', ativo);
           abaAdmin.classList.toggle('ativa', !ativo);
+          abaEmpresa.setAttribute('aria-selected', String(ativo));
+          abaAdmin.setAttribute('aria-selected', String(!ativo));
           if (!primeiroAcesso) {
             titulo.textContent = 'Entrar';
             subtitulo.textContent = ativo

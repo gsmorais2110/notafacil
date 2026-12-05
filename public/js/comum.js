@@ -329,6 +329,6 @@ export function confirmar({ titulo, texto, confirmar = 'Confirmar', perigo = tru
       }
     };
     document.addEventListener('keydown', aoTeclar);
-    root.querySelector('[data-confirmar]')?.focus();
+    root.querySelector('[data-cancelar]')?.focus();
   });
 }

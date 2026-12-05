@@ -26,10 +26,6 @@ body {
   width: 100%;
 }
 
-.sidebar-rodape {
-  margin-top: 0;
-}
-
 /* Navegação inferior mobile (TabList do Astryx) */
 .nav-inferior {
   display: none;
@@ -43,11 +39,6 @@ body {
 
   .sidebar .btn-nova-wrap {
     display: none;
-  }
-
-  .topo-mobile {
-    background: color-mix(in srgb, var(--color-background-body, #f0f0e0) 88%, transparent);
-    border-bottom: 1px solid var(--color-border, #dce3ce);
   }
 
   .nav-inferior {
@@ -70,19 +61,9 @@ body {
   .nav-inferior [role='tab'],
   .nav-inferior a {
     min-height: 52px;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
   }
 
-  /* Nova nota flutua acima da navegação inferior. */
-  .acao-inferior {
-    bottom: calc(88px + env(safe-area-inset-bottom));
-  }
-
-  .view {
-    padding-bottom: calc(176px + env(safe-area-inset-bottom));
-  }
-
-  .toasts {
-    bottom: calc(160px + env(safe-area-inset-bottom));
-  }
+  /* Os offsets de .view, .acao-inferior e .toasts ficam em
+     public/styles.css, que carrega depois deste bundle. */
 }

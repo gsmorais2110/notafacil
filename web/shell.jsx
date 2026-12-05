@@ -147,7 +147,11 @@ export default function Shell() {
   useLayoutEffect(() => {
     if (viewRef.current && !viewRef.current.innerHTML) {
       viewRef.current.innerHTML =
-        '<div class="carregando-centro"><span class="spinner" aria-hidden="true"></span><p>Carregando…</p></div>';
+        '<div class="carregando-esqueleto" role="status" aria-label="Carregando">' +
+        '<span class="esqueleto" style="height:28px;width:min(320px,70%)"></span>' +
+        '<span class="esqueleto" style="height:120px"></span>' +
+        '<span class="esqueleto" style="height:64px"></span>' +
+        '<span class="esqueleto" style="height:64px"></span></div>';
     }
   }, []);
 

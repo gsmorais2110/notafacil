@@ -6,7 +6,6 @@ function montarHero() {
   return `
     <section class="hero">
       <div class="hero-texto">
-        <span class="eyebrow">${icon('raio', 14)} Controle de notas</span>
         <h1>Fotografe a nota.<br />A IA organiza o resto.</h1>
         <p>Valor, produtos, data e tributos salvos em segundos, com a foto original anexada para conferir quando quiser.</p>
         <div class="hero-acoes">
