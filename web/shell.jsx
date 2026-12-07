@@ -197,6 +197,7 @@ export default function Shell() {
               <div className="sidebar-rodape">
                 <span className="selo-local">Dados no Supabase</span>
                 <small>A IA lê a foto assim que você anexa.</small>
+                <div data-instalar-app />
                 <button className="sair-link" type="button" data-sair>
                   <Icone nome="sair" tamanho={15} />
                   Sair do sistema

@@ -326,6 +326,38 @@ textarea {
 }
 
 
+/* Botão de instalar o PWA (rodapé da sidebar; some quando já instalado). */
+.btn-instalar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--acento);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--acento-texto);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-instalar:hover {
+  background: var(--acento-claro);
+}
+.btn-instalar:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--acento) 35%, transparent);
+  outline-offset: 2px;
+}
+.instalar-instrucao {
+  margin: 8px 0 0;
+  color: var(--fraco);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+
 .app-conteudo {
   min-width: 0;
   display: flex;

@@ -8,6 +8,20 @@ Sistema para guardar as notas do seu comércio **com a foto original** e, se qui
 - Toda leitura por IA passa por uma tela de revisão antes de salvar.
 - Funciona no computador e no celular.
 
+## App instalável (PWA)
+
+O NotaFácil pode ser instalado como app, com o logo na tela inicial e
+atualização automática (não é APK nem loja de aplicativos):
+
+- **Android/PC (Chrome/Edge):** botão **Instalar app** no rodapé do menu
+  ou na tela de entrar, quando o navegador oferecer.
+- **iPhone (Safari):** Compartilhar → **Adicionar à Tela de Início**.
+
+Os ícones PNG são gerados no build por `scripts/gerar-icones.mjs` (mesmo
+desenho do `favicon.svg`) para `public/icons/`; o service worker
+(`public/sw.js`) guarda só arquivos estáticos — API e fotos nunca entram
+em cache.
+
 ## Requisitos
 
 - **Node.js 24 ou superior** — https://nodejs.org

@@ -9,10 +9,11 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "build": "vite build",
+    "build": "node scripts/gerar-icones.mjs && vite build",
     "dev:web": "vite build --watch",
     "doctor": "astryx doctor --built public/assets",
-    "migrar": "node src/migrar-sqlite.mjs"
+    "migrar": "node src/migrar-sqlite.mjs",
+    "icones": "node scripts/gerar-icones.mjs"
   },
   "dependencies": {
     "pg": "^8.13.1"

@@ -747,8 +747,19 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
 
   // Arquivos estáticos que a própria tela de login/cadastro precisa antes de
   // existir sessão. Sem isso a página de entrada ficaria sem o script.
-  const PUBLICOS = new Set(['/js/entrar.js', '/js/cadastro.js', '/favicon.svg']);
-  if (metodo === 'GET' && (PUBLICOS.has(caminho) || caminho.startsWith('/assets/'))) return false;
+  const PUBLICOS = new Set([
+    '/js/entrar.js',
+    '/js/cadastro.js',
+    '/js/pwa.js',
+    '/favicon.svg',
+    '/manifest.webmanifest',
+    '/sw.js',
+  ]);
+  if (
+    metodo === 'GET' &&
+    (PUBLICOS.has(caminho) || caminho.startsWith('/assets/') || caminho.startsWith('/icons/'))
+  )
+    return false;
 
   const querHtml =
     metodo === 'GET' &&
@@ -815,7 +826,9 @@ async function rotear(req, res) {
       // Assets compilados têm hash no nome: podem ficar em cache para sempre.
       const cache = caminho.startsWith('/assets/')
         ? 'public, max-age=31536000, immutable'
-        : 'no-cache';
+        : caminho.startsWith('/icons/')
+          ? 'public, max-age=604800'
+          : 'no-cache';
       await servirArquivo(res, arquivo, cache, req);
       return;
     }

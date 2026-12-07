@@ -1,19 +1,71 @@
 {
-  "name": "NotaFácil — notas do comércio",
-  "short_name": "NotaFácil",
-  "description": "Guarde fotos de notas e deixe a IA organizar valores, produtos, datas e tributos.",
-  "lang": "pt-BR",
-  "start_url": "/#/inicio",
-  "scope": "/",
-  "display": "standalone",
   "background_color": "#f7f8f3",
-  "theme_color": "#155e43",
+  "categories": [
+    "finance",
+    "productivity",
+    "business"
+  ],
+  "description": "Guarde fotos de notas e deixe a IA organizar valores, produtos, datas e tributos.",
+  "display": "standalone",
   "icons": [
     {
-      "src": "/favicon.svg",
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "/icons/icone-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/icons/icone-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "/icons/icone-maskable-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
+      "src": "/favicon.svg",
+      "type": "image/svg+xml"
     }
-  ]
+  ],
+  "id": "/",
+  "lang": "pt-BR",
+  "name": "NotaFácil — notas do comércio",
+  "scope": "/",
+  "short_name": "NotaFácil",
+  "shortcuts": [
+    {
+      "description": "Fotografar uma nota e deixar a IA preencher",
+      "icons": [
+        {
+          "sizes": "192x192",
+          "src": "/icons/icone-192.png",
+          "type": "image/png"
+        }
+      ],
+      "name": "Nova nota",
+      "short_name": "Nova nota",
+      "url": "/#/nova"
+    },
+    {
+      "description": "Abrir, lançar e fechar o caixa do dia",
+      "icons": [
+        {
+          "sizes": "192x192",
+          "src": "/icons/icone-192.png",
+          "type": "image/png"
+        }
+      ],
+      "name": "Caixa",
+      "short_name": "Caixa",
+      "url": "/#/caixa"
+    }
+  ],
+  "start_url": "/#/inicio",
+  "theme_color": "#155e43"
 }
