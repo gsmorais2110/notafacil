@@ -12,8 +12,12 @@
         const erro = document.getElementById('erro');
         const ver = document.getElementById('ver');
         const voltar = (() => {
-          const valor = new URLSearchParams(location.search).get('voltar') || '/';
-          return valor.startsWith('/') && !valor.startsWith('//') ? valor : '/';
+          const valor = new URLSearchParams(location.search).get('voltar') || '';
+          if (valor.startsWith('/') && !valor.startsWith('//')) return valor;
+          // Atalho que caiu no login (ex.: /#/escanear): o servidor redireciona
+          // para /entrar e o navegador herda o #/rota; volta para ela após entrar.
+          if (/^#\/[a-z]+$/.test(location.hash)) return `/${location.hash}`;
+          return '/';
         })();
 
         let primeiroAcesso = false;

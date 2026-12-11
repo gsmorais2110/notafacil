@@ -17,6 +17,16 @@ atualização automática (não é APK nem loja de aplicativos):
   ou na tela de entrar, quando o navegador oferecer.
 - **iPhone (Safari):** Compartilhar → **Adicionar à Tela de Início**.
 
+### Atalho para escanear a nota
+
+Abre a câmera direto (`#/escanear`), captura e a IA lê a nota:
+
+- **Android:** com o app instalado, **toque longo no ícone** → **Escanear nota**.
+- **iPhone:** abra `/escanear` no Safari → Compartilhar → **Adicionar à Tela
+  de Início** (vira um segundo ícone, **Escanear**, que abre na câmera).
+- Dentro do app: menu **Escanear nota** ou o botão no início. Sem permissão
+  de câmera na página, a tela oferece o botão **Tirar foto** do aparelho.
+
 Os ícones PNG são gerados no build por `scripts/gerar-icones.mjs` (mesmo
 desenho do `favicon.svg`) para `public/icons/`; o service worker
 (`public/sw.js`) guarda só arquivos estáticos — API e fotos nunca entram

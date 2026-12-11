@@ -58,21 +58,24 @@ body {
 
 .sidebar .btn-nova-wrap {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* Rótulo e ícone do Nova nota em branco sobre o verde: o reset vanilla
    `a { color: inherit }` (sem layer, em styles.css) vence a cor do
    Button primário do Astryx, que vive em @layer astryx-base. */
-.btn-nova-wrap > a,
-.btn-nova-wrap > button,
+.btn-nova-wrap > a:first-child,
+.btn-nova-wrap > button:first-child,
 .acao-inferior > a,
 .acao-inferior > button {
   color: var(--color-on-accent, #ffffff);
 }
 
-.btn-nova-wrap > a:hover,
-.btn-nova-wrap > a:focus-visible,
-.btn-nova-wrap > a:active,
+.btn-nova-wrap > a:first-child:hover,
+.btn-nova-wrap > a:first-child:focus-visible,
+.btn-nova-wrap > a:first-child:active,
 .acao-inferior > a:hover,
 .acao-inferior > a:focus-visible,
 .acao-inferior > a:active {

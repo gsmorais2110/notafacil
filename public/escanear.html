@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#155e43" />
+    <meta name="robots" content="noindex" />
+    <title>Escanear nota — NotaFácil</title>
+    <link rel="icon" href="/icons/icone-escanear-192.png" type="image/png" sizes="192x192" />
+    <!-- Página do atalho de câmera no iOS: o Safari não usa os shortcuts do
+         manifest, então esta página vira um segundo ícone na Tela de Início
+         (nome e ícone próprios) que abre direto em /#/escanear. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Escanear" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-escanear.png" />
+    <link rel="manifest" href="/manifest-escanear.webmanifest" />
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
+        background: #f7f8f3;
+        color: #26332a;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main { width: min(420px, 100%); text-align: center; }
+      img.logo { width: 96px; height: 96px; border-radius: 24px; }
+      h1 { font-size: 1.5rem; margin: 18px 0 8px; }
+      p { color: #55665a; line-height: 1.55; margin: 0 0 14px; }
+      .passos {
+        text-align: left;
+        background: #ffffff;
+        border: 1px solid #d9ded2;
+        border-radius: 14px;
+        padding: 16px 18px;
+        margin: 18px 0;
+        line-height: 1.6;
+      }
+      .passos strong { color: #155e43; }
+      a.botao {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 54px;
+        padding: 0 26px;
+        border-radius: 12px;
+        background: #155e43;
+        color: #ffffff;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      a.botao:hover, a.botao:focus-visible { background: #0f4a34; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img class="logo" src="/icons/icone-escanear-192.png" alt="Ícone de câmera do Escanear nota" />
+      <h1>Escanear nota</h1>
+      <p>Este atalho abre a câmera direto para fotografar a nota. A IA lê e preenche os dados.</p>
+      <div class="passos">
+        <strong>Para deixar na Tela de Início (iPhone):</strong><br />
+        1. Toque em <strong>Compartilhar</strong> no Safari.<br />
+        2. Toque em <strong>Adicionar à Tela de Início</strong>.<br />
+        3. Confirme com o nome <strong>Escanear</strong>.
+      </div>
+      <a class="botao" href="/#/escanear">Abrir a câmera agora</a>
+    </main>
+    <script src="/js/escanear-atalho.js"></script>
+  </body>
+</html>

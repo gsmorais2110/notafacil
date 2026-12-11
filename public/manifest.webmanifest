@@ -40,6 +40,19 @@
   "short_name": "NotaFácil",
   "shortcuts": [
     {
+      "description": "Abre a câmera direto para escanear a nota",
+      "icons": [
+        {
+          "sizes": "192x192",
+          "src": "/icons/icone-escanear-192.png",
+          "type": "image/png"
+        }
+      ],
+      "name": "Escanear nota",
+      "short_name": "Escanear",
+      "url": "/#/escanear"
+    },
+    {
       "description": "Fotografar uma nota e deixar a IA preencher",
       "icons": [
         {

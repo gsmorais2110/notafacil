@@ -117,6 +117,7 @@ function Icone({ nome, tamanho = 20 }) {
 const ITENS = [
   { valor: 'inicio', rotulo: 'Início', icone: 'inicio' },
   { valor: 'notas', rotulo: 'Notas', icone: 'notas' },
+  { valor: 'escanear', rotulo: 'Escanear nota', icone: 'camera' },
   { valor: 'caixa', rotulo: 'Caixa', icone: 'caixa' },
   { valor: 'relatorios', rotulo: 'Relatórios', icone: 'relatorios' },
   { valor: 'contas', rotulo: 'Notas e contas', icone: 'contas' },
@@ -189,6 +190,14 @@ export default function Shell() {
                   width="100%"
                   href="#/nova"
                   label="Nova nota"
+                  icon={<Icone nome="camera" tamanho={18} />}
+                />
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  width="100%"
+                  href="#/escanear"
+                  label="Escanear nota"
                   icon={<Icone nome="camera" tamanho={18} />}
                 />
               </div>

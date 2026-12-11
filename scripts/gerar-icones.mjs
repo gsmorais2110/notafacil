@@ -87,6 +87,40 @@ function desenhar(tamanho, modo) {
   return dados;
 }
 
+
+// Variante "escanear": câmera branca sobre o mesmo verde, para o atalho
+// Escanear nota (Android) e o segundo ícone da Tela de Início (iOS).
+function desenharCamera(tamanho, modo) {
+  const dados = Buffer.alloc(tamanho * tamanho * 4);
+  const escala = modo === 'apple' ? 0.94 : 1;
+  const pixel = 64 / tamanho;
+  const topo = [[23, 25], [26.5, 18], [37.5, 18], [41, 25]];
+  for (let y = 0; y < tamanho; y++) {
+    for (let x = 0; x < tamanho; x++) {
+      const vx = ((x + 0.5) / tamanho) * 64;
+      const vy = ((y + 0.5) / tamanho) * 64;
+      const alfaFundo =
+        modo === 'any'
+          ? cobertura(distanciaRetangulo(vx - 32, vy - 32, 32, 32, 14), pixel)
+          : 1;
+      const cx = 32 + (vx - 32) / escala;
+      const cy = 32 + (vy - 32) / escala;
+      let distancia = Math.abs(distanciaRetangulo(cx - 32, cy - 36, 17, 12, 4));
+      for (let i = 0; i < topo.length - 1; i++) {
+        distancia = Math.min(distancia, distanciaSegmento(cx, cy, topo[i], topo[i + 1]));
+      }
+      distancia = Math.min(distancia, Math.abs(Math.hypot(cx - 32, cy - 36) - 6.5));
+      const alfaCamera = cobertura(distancia - TRACO / 2, pixel / escala) * alfaFundo;
+      const i = (y * tamanho + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        dados[i + c] = Math.round(VERDE[c] * (1 - alfaCamera) + PAPEL[c] * alfaCamera);
+      }
+      dados[i + 3] = Math.round(alfaFundo * 255);
+    }
+  }
+  return dados;
+}
+
 const TABELA_CRC = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
@@ -127,15 +161,18 @@ function codificarPng(tamanho, rgba) {
 }
 
 const ICONES = [
-  ['icone-192.png', 192, 'any'],
-  ['icone-512.png', 512, 'any'],
-  ['icone-maskable-512.png', 512, 'maskable'],
-  ['apple-touch-icon.png', 180, 'apple'],
+  ['icone-192.png', 192, 'any', desenhar],
+  ['icone-512.png', 512, 'any', desenhar],
+  ['icone-maskable-512.png', 512, 'maskable', desenhar],
+  ['apple-touch-icon.png', 180, 'apple', desenhar],
+  ['icone-escanear-192.png', 192, 'any', desenharCamera],
+  ['icone-escanear-512.png', 512, 'any', desenharCamera],
+  ['apple-touch-escanear.png', 180, 'apple', desenharCamera],
 ];
 
 mkdirSync(DESTINO, { recursive: true });
-for (const [nome, tamanho, modo] of ICONES) {
-  const png = codificarPng(tamanho, desenhar(tamanho, modo));
+for (const [nome, tamanho, modo, desenharIcone] of ICONES) {
+  const png = codificarPng(tamanho, desenharIcone(tamanho, modo));
   writeFileSync(path.join(DESTINO, nome), png);
   console.log(`ícone ${nome} (${tamanho}x${tamanho}, ${modo}) — ${png.length} bytes`);
 }

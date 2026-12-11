@@ -9,6 +9,7 @@ import {
   toast,
 } from '../comum.js';
 import { estado } from '../estado.js';
+import { consumirFotoPendente } from '../foto-pendente.js';
 import {
   atualizarTotaisItens,
   coletarFormulario,
@@ -202,7 +203,7 @@ function paginaUpload() {
           <label class="btn btn-primario btn-anexar" data-camera><input class="input-arquivo" type="file" accept="image/*" capture="environment" data-input-camera aria-label="Tirar foto" />${icon('camera', 19)} Tirar foto</label>
           <label class="btn btn-secundario btn-anexar" data-galeria><input class="input-arquivo" type="file" accept="image/*" data-input-galeria aria-label="Escolher imagem" />${icon('imagem', 19)} Escolher imagem</label>
         </div>
-        <p class="upload-dica">JPG, PNG ou WebP. A imagem é otimizada antes de salvar. Você também pode arrastar o arquivo para cá.</p>
+        <p class="upload-dica"><a href="#/escanear">Escanear com a câmera</a> · JPG, PNG ou WebP. A imagem é otimizada antes de salvar. Você também pode arrastar o arquivo para cá.</p>
       </div>
     </div>`;
 }
@@ -569,4 +570,11 @@ export async function renderEditor(main, id) {
 
   pagina(main);
   ligar(main);
+
+  // Foto vinda da tela de escaneamento (#/escanear): anexa direto e a IA
+  // analisa automaticamente, igual ao anexar pela câmera/galeria.
+  if (!id) {
+    const pendente = consumirFotoPendente();
+    if (pendente) await usarArquivo(main, pendente);
+  }
 }

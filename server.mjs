@@ -733,6 +733,13 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
     return true;
   }
 
+  // Página pública do atalho de câmera (iOS): vira segundo ícone na Tela de
+  // Início e leva para /#/escanear; sem sessão ela precisa abrir igual.
+  if ((caminho === '/escanear' || caminho === '/escanear.html') && metodo === 'GET') {
+    await servirArquivo(res, path.join(PUBLICO, 'escanear.html'), 'no-cache', req);
+    return true;
+  }
+
   if ((caminho === '/cadastro' || caminho === '/cadastro.html') && metodo === 'GET') {
     await servirArquivo(res, path.join(PUBLICO, 'cadastro.html'), 'no-cache', req);
     return true;
@@ -751,8 +758,10 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
     '/js/entrar.js',
     '/js/cadastro.js',
     '/js/pwa.js',
+    '/js/escanear-atalho.js',
     '/favicon.svg',
     '/manifest.webmanifest',
+    '/manifest-escanear.webmanifest',
     '/sw.js',
   ]);
   if (

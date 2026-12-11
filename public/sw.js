@@ -2,7 +2,7 @@
 // Regra de ouro: só arquivos estáticos entram em cache. API, fotos e
 // qualquer resposta com dados da empresa NUNCA são cacheadas — passam
 // direto para a rede, como se o service worker não existisse.
-const VERSAO = 'notafacil-v1';
+const VERSAO = 'notafacil-v2';
 const CACHE_ESTATICO = `${VERSAO}-estatico`;
 const CACHE_PAGINAS = `${VERSAO}-paginas`;
 
@@ -14,6 +14,10 @@ const PRE_CACHE = [
   '/icons/icone-512.png',
   '/icons/icone-maskable-512.png',
   '/icons/apple-touch-icon.png',
+  '/icons/icone-escanear-192.png',
+  '/icons/icone-escanear-512.png',
+  '/icons/apple-touch-escanear.png',
+  '/manifest-escanear.webmanifest',
 ];
 
 self.addEventListener('install', (evento) => {
@@ -49,6 +53,7 @@ function ehEstatico(caminho) {
     caminho === '/styles.css' ||
     caminho === '/views.css' ||
     caminho === '/manifest.webmanifest' ||
+    caminho === '/manifest-escanear.webmanifest' ||
     caminho === '/favicon.svg' ||
     caminho.startsWith('/js/')
   );

@@ -1670,7 +1670,8 @@ textarea {
 
   /* No editor a barra de salvar já é a ação principal. */
   body[data-rota="nova"] .acao-inferior,
-  body[data-rota="editar"] .acao-inferior {
+  body[data-rota="editar"] .acao-inferior,
+  body[data-rota="escanear"] .acao-inferior {
     display: none;
   }
 

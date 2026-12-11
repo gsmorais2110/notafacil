@@ -10,7 +10,8 @@ function montarHero(stats) {
         <h1>Fotografe a nota. A IA organiza o resto.</h1>
         <p>Valor, produtos, data e tributos salvos em segundos, com a foto original anexada para conferir quando quiser.</p>
         <div class="hero-acoes">
-          <a class="btn btn-primario" href="#/nova">${icon('camera', 18)} Fotografar nota</a>
+          <a class="btn btn-primario" href="#/escanear">${icon('camera', 18)} Escanear nota</a>
+          <a class="btn btn-secundario" href="#/nova">${icon('mais', 18)} Nova nota</a>
           <a class="btn btn-secundario" href="#/notas">${icon('lista', 18)} Ver notas</a>
         </div>
       </div>
