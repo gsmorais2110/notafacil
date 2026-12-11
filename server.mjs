@@ -92,7 +92,7 @@ try {
 const PUBLICO = path.join(AQUI, 'public');
 const PORTA = Number(process.env.PORT || 3210);
 const HOST = process.env.HOST || process.env.IP || '0.0.0.0';
-const VERSAO = '2.0.0';
+const VERSAO = '2.0.1';
 
 const db = await abrirBanco();
 const limitadorLogin = criarLimitador();
@@ -244,7 +244,13 @@ function assetsAstryx() {
 const EXTENSOES_TEXTO = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.txt', '.webmanifest']);
 const gzipCache = new Map();
 
-async function servirArquivo(res, arquivo, cache = 'no-cache', req = null) {
+// Sem hash no nome, nunca pode ficar preso em cache: o Cloudflare
+// sobrescrevia 'no-cache' dos .js/.css para max-age=14400 (4h), e o
+// aparelho ficava com código velho. no-store + cabeçalhos de CDN fazem
+// navegador e Cloudflare buscarem sempre a versão atual na origem.
+const CACHE_SEM_HASH = 'no-store, no-cache, must-revalidate, max-age=0';
+
+async function servirArquivo(res, arquivo, cache = CACHE_SEM_HASH, req = null) {
   let stat;
   try {
     stat = await fsp.stat(arquivo);
@@ -259,6 +265,10 @@ async function servirArquivo(res, arquivo, cache = 'no-cache', req = null) {
     'Cache-Control': cache,
     'X-Content-Type-Options': 'nosniff',
   };
+  if (cache === CACHE_SEM_HASH) {
+    cabecalhos['CDN-Cache-Control'] = 'no-store';
+    cabecalhos['Cloudflare-CDN-Cache-Control'] = 'no-store';
+  }
 
   // HTML referencia a casca compilada por marcadores trocados aqui.
   if (ext === '.html') {
@@ -539,6 +549,13 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
     return true;
   }
 
+  // Versão do build, pública e sem cache: o cliente compara com a versão
+  // da página aberta e avisa quando há atualização esperando.
+  if (caminho === '/api/versao' && metodo === 'GET') {
+    responderJson(res, 200, { versao: VERSAO });
+    return true;
+  }
+
   if (caminho === '/api/sessao' && metodo === 'GET') {
     responderJson(res, 200, {
       autenticado: sessaoOk,
@@ -730,19 +747,19 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
       res.end();
       return true;
     }
-    await servirArquivo(res, PAGINA_LOGIN, 'no-cache', req);
+    await servirArquivo(res, PAGINA_LOGIN, CACHE_SEM_HASH, req);
     return true;
   }
 
   // Página pública do atalho de câmera (iOS): vira segundo ícone na Tela de
   // Início e leva para /#/escanear; sem sessão ela precisa abrir igual.
   if ((caminho === '/escanear' || caminho === '/escanear.html') && metodo === 'GET') {
-    await servirArquivo(res, path.join(PUBLICO, 'escanear.html'), 'no-cache', req);
+    await servirArquivo(res, path.join(PUBLICO, 'escanear.html'), CACHE_SEM_HASH, req);
     return true;
   }
 
   if ((caminho === '/cadastro' || caminho === '/cadastro.html') && metodo === 'GET') {
-    await servirArquivo(res, path.join(PUBLICO, 'cadastro.html'), 'no-cache', req);
+    await servirArquivo(res, path.join(PUBLICO, 'cadastro.html'), CACHE_SEM_HASH, req);
     return true;
   }
 
@@ -804,7 +821,7 @@ async function rotear(req, res) {
   if (await tratarAutenticacao(req, res, caminho, metodo)) return;
 
   if (metodo === 'GET' && (caminho === '/' || caminho === '/index.html')) {
-    await servirArquivo(res, path.join(PUBLICO, 'index.html'), 'no-cache', req);
+    await servirArquivo(res, path.join(PUBLICO, 'index.html'), CACHE_SEM_HASH, req);
     return;
   }
 
@@ -838,7 +855,7 @@ async function rotear(req, res) {
         ? 'public, max-age=31536000, immutable'
         : caminho.startsWith('/icons/')
           ? 'public, max-age=604800'
-          : 'no-cache';
+          : CACHE_SEM_HASH;
       await servirArquivo(res, arquivo, cache, req);
       return;
     }

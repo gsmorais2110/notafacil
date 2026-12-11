@@ -2,7 +2,7 @@
 // Regra de ouro: só arquivos estáticos entram em cache. API, fotos e
 // qualquer resposta com dados da empresa NUNCA são cacheadas — passam
 // direto para a rede, como se o service worker não existisse.
-const VERSAO = 'notafacil-v4';
+const VERSAO = 'notafacil-v5';
 const CACHE_ESTATICO = `${VERSAO}-estatico`;
 const CACHE_PAGINAS = `${VERSAO}-paginas`;
 
@@ -24,7 +24,16 @@ self.addEventListener('install', (evento) => {
   evento.waitUntil(
     caches
       .open(CACHE_ESTATICO)
-      .then((cache) => cache.addAll(PRE_CACHE))
+      .then((cache) =>
+        // no-store: o pré-cache nunca pode guardar cópia velha do cache HTTP.
+        Promise.all(
+          PRE_CACHE.map((url) =>
+            fetch(url, { cache: 'no-store' })
+              .then((resposta) => (resposta.ok ? cache.put(url, resposta) : null))
+              .catch(() => null)
+          )
+        )
+      )
       .catch(() => {})
       .then(() => self.skipWaiting())
   );
@@ -71,7 +80,9 @@ async function cacheFirst(requisicao) {
 async function networkFirst(requisicao, nomeCache) {
   const cache = await caches.open(nomeCache);
   try {
-    const resposta = await fetch(requisicao);
+    // no-store ignora o cache HTTP do navegador/Cloudflare: HTML, JS, CSS
+    // e manifest vêm sempre da origem; o cache daqui é só reserva offline.
+    const resposta = await fetch(requisicao, { cache: 'no-store' });
     if (resposta.ok) cache.put(requisicao, resposta.clone());
     return resposta;
   } catch (erro) {
