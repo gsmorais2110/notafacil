@@ -28,63 +28,127 @@ function pararCamera() {
 }
 
 // Detecção leve de documento num quadro reduzido (tons de cinza 0-255),
-// olhando só a região da guia. Documento = textura de texto (bordas),
-// contraste e papel claro ocupando boa parte da guia; mesa vazia/parede
-// têm pouca borda e pouco contraste. Estabilidade = diferença média baixa
-// para o quadro anterior. Puro e testável, sem enviar nada para a IA.
+// olhando só a região da guia. Puro e testável, sem enviar nada para a IA.
+//
+// Calibrado com quadros sintéticos reduzidos a 160×120 (cupom perto/longe,
+// luz fraca, estourado, mesa clara, desfoque, metade na guia, mesa vazia,
+// parede): a versão anterior exigia bordas>0,055 E claros>0,22 E
+// escuros>0,015 ao mesmo tempo — nem o cupom ideal passava (bordas no
+// máximo 0,035; luz fraca zera "claros"; estourado zera "escuros").
+// Agora é pontuação: bordas com limiar adaptativo ao contraste, bordas
+// espalhadas pela grade (texto ocupa a guia; uma linha de bancada, não) e
+// contraste por percentis. Cupons mediram 0,66–1,0; mesa vazia 0,10;
+// parede 0,01.
 export function analisarQuadro(cinza, largura, altura, anterior = null) {
   const x0 = Math.floor(largura * 0.1);
   const x1 = Math.floor(largura * 0.9);
   const y0 = Math.floor(altura * 0.12);
   const y1 = Math.floor(altura * 0.78);
+  const COLUNAS = 8;
+  const LINHAS = 10;
+  const celulasBordas = new Array(COLUNAS * LINHAS).fill(0);
+  const histograma = new Array(256).fill(0);
   let soma = 0;
-  let soma2 = 0;
-  let claros = 0;
-  let escuros = 0;
-  let bordas = 0;
-  let comparados = 0;
-  let diferenca = 0;
+  let somaAnterior = 0;
   let total = 0;
 
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const i = y * largura + x;
-      const v = cinza[i];
-      soma += v;
-      soma2 += v * v;
+      soma += cinza[i];
+      histograma[cinza[i]]++;
+      if (anterior) somaAnterior += anterior[i];
       total++;
-      if (v > 170) claros++;
-      if (v < 90) escuros++;
-      if (x + 1 < x1 && Math.abs(cinza[i + 1] - v) > 38) bordas++;
-      if (y + 1 < y1 && Math.abs(cinza[i + largura] - v) > 38) bordas++;
+    }
+  }
+  const media = total ? soma / total : 0;
+  const mediaAnterior = total && anterior ? somaAnterior / total : 0;
+  const percentil = (p) => {
+    let acumulado = 0;
+    for (let v = 0; v < 256; v++) {
+      acumulado += histograma[v];
+      if (acumulado >= total * p) return v;
+    }
+    return 255;
+  };
+  const contraste = total ? percentil(0.92) - percentil(0.08) : 0;
+  // Em luz fraca as bordas do texto são fracas; o limiar acompanha o
+  // contraste da cena em vez de ser um número fixo alto.
+  const limiarBorda = Math.max(12, Math.min(30, contraste * 0.16));
+
+  let bordas = 0;
+  let diferenca = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = y * largura + x;
+      const v = cinza[i];
+      let e = 0;
+      if (x + 1 < x1 && Math.abs(cinza[i + 1] - v) > limiarBorda) e++;
+      if (y + 1 < y1 && Math.abs(cinza[i + largura] - v) > limiarBorda) e++;
+      if (e) {
+        bordas += e;
+        const cx = Math.min(COLUNAS - 1, Math.floor(((x - x0) / (x1 - x0)) * COLUNAS));
+        const cy = Math.min(LINHAS - 1, Math.floor(((y - y0) / (y1 - y0)) * LINHAS));
+        celulasBordas[cy * COLUNAS + cx] += e;
+      }
       if (anterior) {
-        diferenca += Math.abs(v - anterior[i]);
-        comparados++;
+        // Diferença corrigida pela mudança média de brilho: autofoco e
+        // exposição mexem no brilho sem a nota sair do lugar (um salto de
+        // +8 de brilho dava diferença 8, acima do limiar antigo de 5,5).
+        diferenca += Math.abs(v - media - (anterior[i] - mediaAnterior));
       }
     }
   }
 
-  const media = total ? soma / total : 0;
-  const desvio = total ? Math.sqrt(Math.max(0, soma2 / total - media * media)) : 0;
   const densidadeBordas = total ? bordas / total : 0;
-  const fracaoClaros = total ? claros / total : 0;
-  const fracaoEscuros = total ? escuros / total : 0;
-  const diferencaMedia = comparados ? diferenca / comparados : Infinity;
+  const fracaoCelulas = celulasBordas.filter((n) => n >= 4).length / (COLUNAS * LINHAS);
+  const diferencaMedia = anterior && total ? diferenca / total : Infinity;
 
-  const documento =
-    densidadeBordas > 0.055 &&
-    desvio > 34 &&
-    fracaoClaros > 0.22 &&
-    fracaoEscuros > 0.015;
-  const estavel = diferencaMedia < 5.5;
+  const pontuacao =
+    Math.min(1, densidadeBordas / 0.018) * 0.45 +
+    Math.min(1, fracaoCelulas / 0.22) * 0.35 +
+    Math.min(1, contraste / 60) * 0.2;
+  // A grade é a trava contra uma borda única grande (bancada, sombra):
+  // texto de verdade espalha bordas por boa parte da guia.
+  const documento = pontuacao >= 0.52 && fracaoCelulas >= 0.14;
+  const quaseDocumento = !documento && pontuacao >= 0.34 && fracaoCelulas >= 0.08;
+  // Tremida de mão a 160×120 desloca 1–3 px: diferença medida 3–7,5.
+  const estavel = diferencaMedia < 7.5;
+  const quaseEstavel = diferencaMedia < 12;
 
-  return { documento, estavel, densidadeBordas, desvio, fracaoClaros, fracaoEscuros, diferencaMedia };
+  return {
+    documento,
+    quaseDocumento,
+    estavel,
+    quaseEstavel,
+    pontuacao,
+    densidadeBordas,
+    fracaoCelulas,
+    contraste,
+    diferencaMedia,
+  };
+}
+
+// Progresso de firmeza com histerese: acumula quando a nota está detectada
+// e razoavelmente firme, decai devagar quando some — um quadro ruim de
+// autofoco não zera tudo como antes. Captura ao completar 1 (em ms
+// acumulados, ver META_FIRMEZA_MS no uso).
+export function atualizarProgresso(progresso, resultado, dtMs) {
+  let taxa = 0;
+  if (resultado.documento && resultado.estavel) taxa = 1;
+  else if (resultado.documento && resultado.quaseEstavel) taxa = 0.55;
+  else if (resultado.documento) taxa = 0.2;
+  else if (resultado.quaseDocumento && resultado.quaseEstavel) taxa = 0.3;
+  else taxa = -0.35;
+  return Math.max(0, progresso + taxa * dtMs);
 }
 
 // Sair da rota (voltar, menu, atalho) desliga a câmera na hora.
-window.addEventListener('hashchange', () => {
-  if (!location.hash.startsWith('#/escanear')) pararCamera();
-});
+if (typeof window !== 'undefined') {
+  window.addEventListener('hashchange', () => {
+    if (!location.hash.startsWith('#/escanear')) pararCamera();
+  });
+}
 
 function mensagemErro(erro) {
   if (!erro) return 'Não foi possível abrir a câmera.';
@@ -200,6 +264,7 @@ export async function renderEscanear(main, opcoes = {}) {
         <span class="escanear-espaco" data-lanterna-espaco></span>
       </div>
       <p class="escanear-status" data-status role="status">Abrindo a câmera…</p>
+      <div class="escanear-progresso" data-progresso aria-hidden="true"><span></span></div>
       <div class="escanear-barra escanear-barra-baixo">
         <button class="escanear-automatico ligada" type="button" data-automatico aria-pressed="true">Automático</button>
         <button class="escanear-capturar" type="button" data-capturar aria-label="Capturar foto" disabled></button>
@@ -245,15 +310,20 @@ export async function renderEscanear(main, opcoes = {}) {
   botaoCapturar?.addEventListener('click', () => capturar(main, video));
 
   // Captura automática ao mirar: analisa quadros reduzidos (nada vai para a
-  // IA durante a mira) e captura sozinho quando a nota está enquadrada e
-  // firme por ~0,8 s. Botão manual continua valendo a qualquer momento.
+  // IA durante a mira) e captura sozinho quando a nota fica enquadrada e
+  // firme o bastante — progresso acumulado com histerese (atualizarProgresso),
+  // para tremida e autofoco não zerarem a contagem. Botão manual sempre vale.
   const guia = main.querySelector('[data-guia]');
   const botaoAutomatico = main.querySelector('[data-automatico]');
+  const barraProgresso = main.querySelector('[data-progresso] span');
+  const META_FIRMEZA_MS = 750;
   let automatico = true;
   let capturando = false;
   let quadroAnterior = null;
-  let firmeDesde = 0;
-  const naoAntesDe = Date.now() + Math.max(900, opcoes.esperaAutomaticoMs || 0);
+  let progresso = 0;
+  let ultimoQuadroEm = 0;
+  let mirandoDesde = Date.now();
+  const naoAntesDe = Date.now() + Math.max(700, opcoes.esperaAutomaticoMs || 0);
   const tela = document.createElement('canvas');
   tela.width = 160;
   tela.height = 120;
@@ -261,6 +331,11 @@ export async function renderEscanear(main, opcoes = {}) {
 
   const definirStatus = (texto) => {
     if (status && status.textContent !== texto) status.textContent = texto;
+  };
+  const desenharProgresso = () => {
+    if (barraProgresso) {
+      barraProgresso.style.width = `${Math.min(100, (progresso / META_FIRMEZA_MS) * 100)}%`;
+    }
   };
   definirStatus('Mire na nota — a foto sai sozinha quando estiver firme.');
 
@@ -284,20 +359,17 @@ export async function renderEscanear(main, opcoes = {}) {
     const r = analisarQuadro(cinza, tela.width, tela.height, quadroAnterior);
     quadroAnterior = cinza;
 
+    const agora = Date.now();
+    const dt = ultimoQuadroEm ? Math.min(400, agora - ultimoQuadroEm) : 150;
+    ultimoQuadroEm = agora;
+    if (agora >= naoAntesDe) progresso = atualizarProgresso(progresso, r, dt);
+    desenharProgresso();
+
     guia?.classList.toggle('detectada', r.documento);
-    if (!r.documento) {
-      firmeDesde = 0;
-      definirStatus('Mire na nota — a foto sai sozinha quando estiver firme.');
-      return;
-    }
-    if (!r.estavel) {
-      firmeDesde = 0;
-      definirStatus('Nota detectada — mantenha firme…');
-      return;
-    }
-    if (!firmeDesde) firmeDesde = Date.now();
-    definirStatus('Mantenha firme…');
-    if (Date.now() - firmeDesde >= 800 && Date.now() >= naoAntesDe) {
+    guia?.classList.toggle('quase', !r.documento && r.quaseDocumento);
+    if (r.documento) mirandoDesde = agora;
+
+    if (progresso >= META_FIRMEZA_MS && agora >= naoAntesDe) {
       capturando = true;
       pararAutomatico();
       definirStatus('Capturando…');
@@ -308,17 +380,34 @@ export async function renderEscanear(main, opcoes = {}) {
         // vibração é só um reforço
       }
       capturar(main, video);
+      return;
+    }
+    if (r.documento) {
+      definirStatus(
+        progresso > META_FIRMEZA_MS * 0.45
+          ? 'Quase lá — mantenha firme…'
+          : 'Nota detectada — mantenha firme…'
+      );
+    } else if (r.quaseDocumento) {
+      definirStatus('Quase lá — aproxime a nota e preencha a guia.');
+    } else if (agora - mirandoDesde > 6000) {
+      definirStatus('Não estou vendo a nota. Aproxime, preencha a guia e procure mais luz.');
+    } else {
+      definirStatus('Mire na nota — a foto sai sozinha quando estiver firme.');
     }
   };
 
-  timerAutomatico = setInterval(analisar, 200);
+  timerAutomatico = setInterval(analisar, 150);
   botaoAutomatico?.addEventListener('click', () => {
     automatico = !automatico;
-    firmeDesde = 0;
+    progresso = 0;
     quadroAnterior = null;
+    ultimoQuadroEm = 0;
+    mirandoDesde = Date.now();
+    desenharProgresso();
     botaoAutomatico.classList.toggle('ligada', automatico);
     botaoAutomatico.setAttribute('aria-pressed', String(automatico));
-    guia?.classList.remove('detectada', 'capturando');
+    guia?.classList.remove('detectada', 'quase', 'capturando');
     definirStatus(
       automatico
         ? 'Mire na nota — a foto sai sozinha quando estiver firme.'

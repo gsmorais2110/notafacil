@@ -77,9 +77,16 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('/sw.js').catch(function () {
-        // Sem service worker o app continua funcionando pelo navegador.
-      });
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then(function (registro) {
+          // Garante que o aparelho pegue a versão nova sem esperar o ciclo
+          // padrão de atualização do navegador.
+          if (registro) registro.update().catch(function () {});
+        })
+        .catch(function () {
+          // Sem service worker o app continua funcionando pelo navegador.
+        });
     });
   }
 

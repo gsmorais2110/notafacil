@@ -1622,8 +1622,28 @@
 }
 .escanear-capturar:active { transform: scale(0.95); }
 .escanear-capturar:disabled { opacity: 0.45; cursor: wait; }
+.escanear-guia.quase { border-color: #f2c94c; }
+.escanear-guia.quase span { background: #f2c94c; color: #0b1510; }
 .escanear-guia.detectada { border-color: #2fbf71; border-style: solid; }
 .escanear-guia.detectada span { background: #2fbf71; color: #0b1510; }
+.escanear-progresso {
+  position: relative;
+  z-index: 2;
+  width: min(320px, 70vw);
+  height: 8px;
+  margin: 12px auto 0;
+  border-radius: 999px;
+  background: rgba(255, 253, 247, 0.28);
+  overflow: hidden;
+}
+.escanear-progresso span {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: #2fbf71;
+  transition: width 150ms linear;
+}
 .escanear-guia.capturando { border-color: #ffffff; box-shadow: 0 0 0 4px rgba(47, 191, 113, 0.55); }
 .escanear-automatico {
   min-height: 48px;
