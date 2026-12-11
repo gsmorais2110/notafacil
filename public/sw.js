@@ -2,7 +2,7 @@
 // Regra de ouro: só arquivos estáticos entram em cache. API, fotos e
 // qualquer resposta com dados da empresa NUNCA são cacheadas — passam
 // direto para a rede, como se o service worker não existisse.
-const VERSAO = 'notafacil-v2';
+const VERSAO = 'notafacil-v3';
 const CACHE_ESTATICO = `${VERSAO}-estatico`;
 const CACHE_PAGINAS = `${VERSAO}-paginas`;
 

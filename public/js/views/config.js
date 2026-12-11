@@ -6,6 +6,7 @@ const PRESETS_UI = {
   openai: { nome: 'OpenAI', resumo: 'Pago por uso', link: 'https://platform.openai.com/api-keys', rotuloLink: 'Criar chave na OpenAI' },
   openrouter: { nome: 'OpenRouter', resumo: 'Vários modelos', link: 'https://openrouter.ai/keys', rotuloLink: 'Criar chave no OpenRouter' },
   nvidia: { nome: 'NVIDIA NIM', resumo: 'Créditos grátis', link: 'https://build.nvidia.com/', rotuloLink: 'Criar chave na NVIDIA' },
+  groq: { nome: 'Groq', resumo: 'Plano gratuito, rápido', link: 'https://console.groq.com/keys', rotuloLink: 'Criar chave na Groq' },
   ollama: { nome: 'Ollama local', resumo: 'Grátis e privado', link: 'https://ollama.com', rotuloLink: 'Baixar o Ollama' },
   custom: { nome: 'Outro provedor', resumo: 'API compatível', link: '', rotuloLink: '' },
 };
@@ -17,6 +18,7 @@ function inferirProvedor(ai) {
   if (base.includes('openai.com')) return 'openai';
   if (base.includes('openrouter.ai')) return 'openrouter';
   if (base.includes('integrate.api.nvidia.com') || base.includes('nvidia.com')) return 'nvidia';
+  if (base.includes('api.groq.com')) return 'groq';
   if (base.includes('localhost:11434') || base.includes('127.0.0.1:11434')) return 'ollama';
   return base ? 'custom' : 'google';
 }

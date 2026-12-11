@@ -26,6 +26,12 @@ export const PRESETS = {
     model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
     dica: 'Tem créditos gratuitos para testar. Crie a chave em build.nvidia.com.',
   },
+  groq: {
+    nome: 'Groq',
+    base_url: 'https://api.groq.com/openai/v1',
+    model: 'qwen/qwen3.8-27b',
+    dica: 'Tem plano gratuito e lê imagens rápido. Crie a chave em console.groq.com.',
+  },
   ollama: {
     nome: 'Ollama (local)',
     base_url: 'http://localhost:11434/v1',
@@ -105,14 +111,60 @@ export class ErroIA extends Error {
   }
 }
 
+// Config do ambiente (AI_* ou NVIDIA_API_KEY) vira provedor reserva: se o
+// principal falhar (provedor fora, limite, modelo retirado), a leitura tenta
+// o reserva antes de desistir. Chave Groq (gsk_) ou NVIDIA (nvapi-) sem
+// base/modelo usa os padrões do preset correspondente.
+function configAmbiente() {
+  let base = (process.env.AI_BASE_URL || '').trim();
+  let model = (process.env.AI_MODEL || '').trim();
+  let apiKey = (process.env.AI_API_KEY || '').trim();
+  let provider = '';
+
+  if (!apiKey && process.env.NVIDIA_API_KEY) {
+    apiKey = process.env.NVIDIA_API_KEY.trim();
+    base = base || PRESETS.nvidia.base_url;
+    model = model || PRESETS.nvidia.model;
+    provider = 'nvidia';
+  }
+  if (apiKey.startsWith('gsk_')) {
+    base = base || PRESETS.groq.base_url;
+    model = model || PRESETS.groq.model;
+    provider = provider || 'groq';
+  }
+  if (apiKey.startsWith('nvapi-')) {
+    base = base || PRESETS.nvidia.base_url;
+    model = model || PRESETS.nvidia.model;
+    provider = provider || 'nvidia';
+  }
+  if (/api\.groq\.com/i.test(base)) provider = provider || 'groq';
+  if (/integrate\.api\.nvidia\.com/i.test(base)) provider = provider || 'nvidia';
+
+  if (!base && !model && !apiKey) return null;
+  return { base_url: base, model, api_key: apiKey, provider };
+}
+
 export async function configIA(db) {
   const cfg = await lerConfig(db);
-  return {
-    base_url: (cfg.ai_base_url || process.env.AI_BASE_URL || '').trim(),
-    model: (cfg.ai_model || process.env.AI_MODEL || '').trim(),
-    api_key: (cfg.ai_api_key || process.env.AI_API_KEY || '').trim(),
+  const ambiente = configAmbiente();
+  const principal = {
+    base_url: (cfg.ai_base_url || '').trim(),
+    model: (cfg.ai_model || '').trim(),
+    api_key: (cfg.ai_api_key || '').trim(),
     provider: (cfg.ai_provider || '').trim(),
   };
+
+  // Sem config no banco, o ambiente é o principal. Com config no banco, o
+  // ambiente (se diferente) fica como reserva automático.
+  if (!principal.base_url && !principal.model && !principal.api_key) {
+    return { ...(ambiente || principal), fallback: null };
+  }
+  const reserva =
+    ambiente &&
+    (ambiente.base_url !== principal.base_url || ambiente.model !== principal.model)
+      ? ambiente
+      : null;
+  return { ...principal, fallback: reserva };
 }
 
 export function configPublica(cfg) {
@@ -121,6 +173,14 @@ export function configPublica(cfg) {
     model: cfg.model,
     provider: cfg.provider,
     has_key: Boolean(cfg.api_key),
+    fallback: cfg.fallback
+      ? {
+          base_url: cfg.fallback.base_url,
+          model: cfg.fallback.model,
+          provider: cfg.fallback.provider,
+          has_key: Boolean(cfg.fallback.api_key),
+        }
+      : null,
   };
 }
 
@@ -175,19 +235,23 @@ function urlModelos(baseUrl) {
 }
 
 function mensagemPorStatus(status, detalhe) {
+  const texto = String(detalhe || '');
+  if (/content safety|content[_ ]filter|safety screening/i.test(texto)) {
+    return 'A triagem de segurança de imagens do provedor de IA está indisponível no momento. Tente novamente em instantes.';
+  }
   if (status === 401 || status === 403) {
     return 'Chave de API inválida ou sem permissão. Confira a chave nas configurações.';
   }
   if (status === 404) {
-    return 'Endereço ou modelo não encontrado. Confira a URL e o nome do modelo.';
+    return 'Modelo de IA não encontrado (pode ter sido retirado pelo provedor). Confira o nome do modelo nas configurações.';
   }
   if (status === 429) {
     return 'Limite de uso atingido no provedor de IA. Tente novamente em instantes.';
   }
   if (status >= 500) {
-    return 'O provedor de IA está indisponível no momento. Tente novamente.';
+    return 'O provedor de IA está fora do ar no momento. Tente novamente em instantes.';
   }
-  const limpo = String(detalhe || '').replace(/\s+/g, ' ').slice(0, 300);
+  const limpo = texto.replace(/\s+/g, ' ').slice(0, 300);
   return limpo ? `Erro do provedor de IA: ${limpo}` : 'Não foi possível falar com o provedor de IA.';
 }
 
@@ -278,7 +342,38 @@ function validarConfig(cfg) {
   }
 }
 
+function erroRecuperavel(erro) {
+  if (!(erro instanceof ErroIA)) return false;
+  return (
+    erro.status >= 500 ||
+    erro.status === 429 ||
+    erro.status === 404 ||
+    erro.codigo === 'timeout' ||
+    erro.codigo === 'conexao'
+  );
+}
+
 export async function extrairNota(cfg, dataUrl) {
+  try {
+    return await extrairNotaUm(cfg, dataUrl);
+  } catch (erro) {
+    const reserva = cfg?.fallback;
+    if (!reserva || !erroRecuperavel(erro)) throw erro;
+    try {
+      const resultado = await extrairNotaUm(reserva, dataUrl);
+      resultado.meta = { ...resultado.meta, fallback: true };
+      return resultado;
+    } catch (erroReserva) {
+      throw new ErroIA(
+        `${erro.message} O provedor reserva também falhou: ${erroReserva.message}`,
+        erroReserva.status || erro.status || 502,
+        erroReserva.codigo || 'provedor'
+      );
+    }
+  }
+}
+
+async function extrairNotaUm(cfg, dataUrl) {
   validarConfig(cfg);
 
   if (typeof dataUrl !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/i.test(dataUrl)) {
@@ -335,6 +430,23 @@ export async function extrairNota(cfg, dataUrl) {
 }
 
 export async function testarConexao(cfg) {
+  const principal = await testarConexaoUm(cfg);
+  if (principal.ok || !cfg?.fallback) return principal;
+  const reserva = await testarConexaoUm(cfg.fallback);
+  if (reserva.ok) {
+    return {
+      ok: true,
+      aviso: true,
+      mensagem: `Provedor principal falhou (${principal.erro}) O provedor reserva (${cfg.fallback.model}) está funcionando e será usado na leitura.`,
+    };
+  }
+  return {
+    ok: false,
+    erro: `${principal.erro} Provedor reserva também falhou: ${reserva.erro}`,
+  };
+}
+
+async function testarConexaoUm(cfg) {
   try {
     validarConfig(cfg);
   } catch (erro) {

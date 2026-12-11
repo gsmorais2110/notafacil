@@ -9,13 +9,76 @@ import { guardarFotoPendente } from '../foto-pendente.js';
 let stream = null;
 let fotoCapturada = null; // { arquivo, url }
 let lanternaLigada = false;
+let timerAutomatico = null;
+
+function pararAutomatico() {
+  if (timerAutomatico) {
+    clearInterval(timerAutomatico);
+    timerAutomatico = null;
+  }
+}
 
 function pararCamera() {
+  pararAutomatico();
   if (stream) {
     stream.getTracks().forEach((track) => track.stop());
     stream = null;
   }
   lanternaLigada = false;
+}
+
+// Detecção leve de documento num quadro reduzido (tons de cinza 0-255),
+// olhando só a região da guia. Documento = textura de texto (bordas),
+// contraste e papel claro ocupando boa parte da guia; mesa vazia/parede
+// têm pouca borda e pouco contraste. Estabilidade = diferença média baixa
+// para o quadro anterior. Puro e testável, sem enviar nada para a IA.
+export function analisarQuadro(cinza, largura, altura, anterior = null) {
+  const x0 = Math.floor(largura * 0.1);
+  const x1 = Math.floor(largura * 0.9);
+  const y0 = Math.floor(altura * 0.12);
+  const y1 = Math.floor(altura * 0.78);
+  let soma = 0;
+  let soma2 = 0;
+  let claros = 0;
+  let escuros = 0;
+  let bordas = 0;
+  let comparados = 0;
+  let diferenca = 0;
+  let total = 0;
+
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = y * largura + x;
+      const v = cinza[i];
+      soma += v;
+      soma2 += v * v;
+      total++;
+      if (v > 170) claros++;
+      if (v < 90) escuros++;
+      if (x + 1 < x1 && Math.abs(cinza[i + 1] - v) > 38) bordas++;
+      if (y + 1 < y1 && Math.abs(cinza[i + largura] - v) > 38) bordas++;
+      if (anterior) {
+        diferenca += Math.abs(v - anterior[i]);
+        comparados++;
+      }
+    }
+  }
+
+  const media = total ? soma / total : 0;
+  const desvio = total ? Math.sqrt(Math.max(0, soma2 / total - media * media)) : 0;
+  const densidadeBordas = total ? bordas / total : 0;
+  const fracaoClaros = total ? claros / total : 0;
+  const fracaoEscuros = total ? escuros / total : 0;
+  const diferencaMedia = comparados ? diferenca / comparados : Infinity;
+
+  const documento =
+    densidadeBordas > 0.055 &&
+    desvio > 34 &&
+    fracaoClaros > 0.22 &&
+    fracaoEscuros > 0.015;
+  const estavel = diferencaMedia < 5.5;
+
+  return { documento, estavel, densidadeBordas, desvio, fracaoClaros, fracaoEscuros, diferencaMedia };
 }
 
 // Sair da rota (voltar, menu, atalho) desliga a câmera na hora.
@@ -91,7 +154,8 @@ function telaPrevia(main) {
   });
   main.querySelector('[data-tirar-outra]')?.addEventListener('click', () => {
     fotoCapturada = null;
-    renderEscanear(main);
+    // Rearma o automático com folga para não recapturar o mesmo enquadramento.
+    renderEscanear(main, { esperaAutomaticoMs: 1600 });
   });
 }
 
@@ -113,7 +177,7 @@ async function capturar(main, video) {
   telaPrevia(main);
 }
 
-export async function renderEscanear(main) {
+export async function renderEscanear(main, opcoes = {}) {
   fotoCapturada = null;
   pararCamera();
 
@@ -128,7 +192,7 @@ export async function renderEscanear(main) {
   main.innerHTML = `
     <div class="escanear" role="dialog" aria-label="Escanear nota com a câmera">
       <video class="escanear-video" data-video autoplay playsinline muted></video>
-      <div class="escanear-guia" aria-hidden="true"><span>Enquadre a nota inteira</span></div>
+      <div class="escanear-guia" data-guia aria-hidden="true"><span>Enquadre a nota inteira</span></div>
       <div class="escanear-barra escanear-barra-topo">
         <a class="escanear-botao-redondo" href="#/inicio" aria-label="Cancelar e voltar">${icon('x', 20)}</a>
         <strong>Escanear nota</strong>
@@ -137,7 +201,9 @@ export async function renderEscanear(main) {
       </div>
       <p class="escanear-status" data-status role="status">Abrindo a câmera…</p>
       <div class="escanear-barra escanear-barra-baixo">
+        <button class="escanear-automatico ligada" type="button" data-automatico aria-pressed="true">Automático</button>
         <button class="escanear-capturar" type="button" data-capturar aria-label="Capturar foto" disabled></button>
+        <span class="escanear-espaco-largo" aria-hidden="true"></span>
       </div>
     </div>`;
 
@@ -175,9 +241,90 @@ export async function renderEscanear(main) {
   } catch {
     // autoplay com muted+playsinline costuma passar; se não, o toque captura igual
   }
-  if (status) status.textContent = 'Aponte para a nota e toque no botão para capturar.';
   if (botaoCapturar) botaoCapturar.disabled = false;
   botaoCapturar?.addEventListener('click', () => capturar(main, video));
+
+  // Captura automática ao mirar: analisa quadros reduzidos (nada vai para a
+  // IA durante a mira) e captura sozinho quando a nota está enquadrada e
+  // firme por ~0,8 s. Botão manual continua valendo a qualquer momento.
+  const guia = main.querySelector('[data-guia]');
+  const botaoAutomatico = main.querySelector('[data-automatico]');
+  let automatico = true;
+  let capturando = false;
+  let quadroAnterior = null;
+  let firmeDesde = 0;
+  const naoAntesDe = Date.now() + Math.max(900, opcoes.esperaAutomaticoMs || 0);
+  const tela = document.createElement('canvas');
+  tela.width = 160;
+  tela.height = 120;
+  const ctx = tela.getContext('2d', { willReadFrequently: true });
+
+  const definirStatus = (texto) => {
+    if (status && status.textContent !== texto) status.textContent = texto;
+  };
+  definirStatus('Mire na nota — a foto sai sozinha quando estiver firme.');
+
+  const analisar = () => {
+    if (!automatico || capturando || !stream) return;
+    if (!video.videoWidth || video.readyState < 2) return;
+    // Recorta o centro do quadro (a guia) para o canvas leve.
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    ctx.drawImage(video, vw * 0.05, vh * 0.05, vw * 0.9, vh * 0.85, 0, 0, tela.width, tela.height);
+    let dados;
+    try {
+      dados = ctx.getImageData(0, 0, tela.width, tela.height).data;
+    } catch {
+      return;
+    }
+    const cinza = new Uint8ClampedArray(tela.width * tela.height);
+    for (let i = 0, j = 0; i < dados.length; i += 4, j++) {
+      cinza[j] = (dados[i] * 0.299 + dados[i + 1] * 0.587 + dados[i + 2] * 0.114) | 0;
+    }
+    const r = analisarQuadro(cinza, tela.width, tela.height, quadroAnterior);
+    quadroAnterior = cinza;
+
+    guia?.classList.toggle('detectada', r.documento);
+    if (!r.documento) {
+      firmeDesde = 0;
+      definirStatus('Mire na nota — a foto sai sozinha quando estiver firme.');
+      return;
+    }
+    if (!r.estavel) {
+      firmeDesde = 0;
+      definirStatus('Nota detectada — mantenha firme…');
+      return;
+    }
+    if (!firmeDesde) firmeDesde = Date.now();
+    definirStatus('Mantenha firme…');
+    if (Date.now() - firmeDesde >= 800 && Date.now() >= naoAntesDe) {
+      capturando = true;
+      pararAutomatico();
+      definirStatus('Capturando…');
+      guia?.classList.add('capturando');
+      try {
+        navigator.vibrate?.(60);
+      } catch {
+        // vibração é só um reforço
+      }
+      capturar(main, video);
+    }
+  };
+
+  timerAutomatico = setInterval(analisar, 200);
+  botaoAutomatico?.addEventListener('click', () => {
+    automatico = !automatico;
+    firmeDesde = 0;
+    quadroAnterior = null;
+    botaoAutomatico.classList.toggle('ligada', automatico);
+    botaoAutomatico.setAttribute('aria-pressed', String(automatico));
+    guia?.classList.remove('detectada', 'capturando');
+    definirStatus(
+      automatico
+        ? 'Mire na nota — a foto sai sozinha quando estiver firme.'
+        : 'Aponte para a nota e toque no botão para capturar.'
+    );
+  });
 
   // Lanterna só aparece onde o aparelho/navegador suporta (Android Chrome).
   const track = stream.getVideoTracks()[0];
