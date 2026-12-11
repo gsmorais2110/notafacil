@@ -196,6 +196,7 @@ const MIGRACOES = `
   CREATE INDEX IF NOT EXISTS idx_caixas_data ON notafacil_caixas (empresa_id, data_referencia DESC);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_caixas_aberto
     ON notafacil_caixas (empresa_id) WHERE status = 'aberto';
+  ALTER TABLE notafacil_caixas ADD COLUMN IF NOT EXISTS foto_fechamento TEXT NOT NULL DEFAULT '';
 
   CREATE TABLE IF NOT EXISTS notafacil_caixa_lancamentos (
     id SERIAL PRIMARY KEY,
@@ -916,6 +917,16 @@ export async function excluirEmpresa(db, id) {
     'SELECT foto_arquivo, thumb_arquivo FROM notafacil_notas WHERE empresa_id = $1',
     [id]
   );
+  const { rows: fotosCaixa } = await db.consultar(
+    "SELECT foto_fechamento FROM notafacil_caixas WHERE empresa_id = $1 AND foto_fechamento <> ''",
+    [id]
+  );
+  for (const f of fotosCaixa) rows.push({ foto_arquivo: f.foto_fechamento, thumb_arquivo: '' });
+  await db.consultar(
+    'DELETE FROM notafacil_caixa_lancamentos WHERE caixa_id IN (SELECT id FROM notafacil_caixas WHERE empresa_id = $1)',
+    [id]
+  );
+  await db.consultar('DELETE FROM notafacil_caixas WHERE empresa_id = $1', [id]);
   await db.consultar('DELETE FROM notafacil_notas WHERE empresa_id = $1', [id]);
   await db.consultar('DELETE FROM notafacil_contas WHERE empresa_id = $1', [id]);
   const { rowCount } = await db.consultar('DELETE FROM notafacil_empresas WHERE id = $1', [id]);
@@ -924,7 +935,10 @@ export async function excluirEmpresa(db, id) {
 
 export async function fotoPermitida(db, nome, empresaId = null) {
   const { rows } = await db.consultar(
-    `SELECT empresa_id FROM notafacil_notas WHERE foto_arquivo = $1 OR thumb_arquivo = $1 LIMIT 1`,
+    `SELECT empresa_id FROM notafacil_notas WHERE foto_arquivo = $1 OR thumb_arquivo = $1
+     UNION ALL
+     SELECT empresa_id FROM notafacil_caixas WHERE foto_fechamento = $1
+     LIMIT 1`,
     [nome]
   );
   const linha = rows[0];
@@ -1250,6 +1264,10 @@ function caixaLinha(linha) {
     total_entradas_manuais: numero(linha.total_entradas_manuais),
     total_saidas_manuais: numero(linha.total_saidas_manuais),
     saldo_final: numero(linha.saldo_final),
+    foto_fechamento: linha.foto_fechamento || '',
+    foto_fechamento_url: linha.foto_fechamento
+      ? `/fotos/${encodeURIComponent(linha.foto_fechamento)}`
+      : '',
     criado_em: linha.criado_em,
     atualizado_em: linha.atualizado_em,
   };
@@ -1349,13 +1367,13 @@ export async function excluirLancamento(db, empresaId, caixaId, lancamentoId) {
 
 export async function excluirCaixa(db, empresaId, caixaId) {
   const caixa = await obterCaixa(db, empresaId, caixaId);
-  if (!caixa) return false;
+  if (!caixa) return { ok: false, foto: '' };
   await db.consultar('DELETE FROM notafacil_caixa_lancamentos WHERE caixa_id = $1', [caixaId]);
   const { rowCount } = await db.consultar(
     'DELETE FROM notafacil_caixas WHERE id = $1 AND empresa_id = $2',
     [caixaId, empresaId]
   );
-  return Boolean(rowCount);
+  return { ok: Boolean(rowCount), foto: rowCount ? caixa.foto_fechamento || '' : '' };
 }
 
 async function lancamentosDoCaixa(db, caixaId) {
@@ -1451,6 +1469,7 @@ export async function fecharCaixa(db, empresaId, caixaId, entrada = {}, por = ''
             observacoes = CASE WHEN \$3 <> '' THEN \$3 ELSE observacoes END,
             total_notas = \$4, total_contas_pagas = \$5, total_contas_recebidas = \$6,
             total_entradas_manuais = \$7, total_saidas_manuais = \$8, saldo_final = \$9,
+            foto_fechamento = CASE WHEN \$12 <> '' THEN \$12 ELSE foto_fechamento END,
             atualizado_em = \$1
       WHERE id = \$10 AND empresa_id = \$11 AND status = 'aberto'
       RETURNING *`,
@@ -1466,6 +1485,7 @@ export async function fecharCaixa(db, empresaId, caixaId, entrada = {}, por = ''
       r.saldo_final,
       caixaId,
       empresaId,
+      textoCurto(entrada?.foto_fechamento, 200),
     ]
   );
   return rows[0] ? caixaLinha(rows[0]) : null;

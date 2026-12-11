@@ -141,7 +141,7 @@ function redimensionar(bitmap, maiorLado) {
   return canvas;
 }
 
-async function prepararImagem(arquivo) {
+export async function prepararImagem(arquivo) {
   if (!arquivo) throw new Error('Nenhuma imagem selecionada.');
   if (arquivo.size > 30 * 1024 * 1024) {
     throw new Error('A imagem é muito grande. Use uma foto de até 30 MB.');

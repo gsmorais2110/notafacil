@@ -56,6 +56,7 @@ import {
   configIA,
   configPublica,
   extrairNota,
+  extrairFechamento,
   testarConexao,
 } from './src/ai.mjs';
 import {
@@ -1028,19 +1029,34 @@ async function rotear(req, res) {
 
   if (caminho === '/api/caixa/fechar' && metodo === 'POST') {
     limitarAcao(req, limitadorAcoes, 'caixa-fechar');
-    const body = await lerJson(req, 16 * 1024);
+    const body = await lerJson(req);
     const empresa = await empresaDoCaixa(req, body?.empresa_id);
     const aberto = body?.caixa_id
       ? await obterCaixa(db, empresa.id, Number(body.caixa_id))
       : await caixaAberto(db, empresa.id);
     if (!aberto) throw new HttpError(404, 'Nenhum caixa aberto para fechar.');
+    if (aberto.status !== 'aberto') throw new HttpError(409, 'O caixa já foi fechado.');
+    let fotoFechamento = '';
+    if (typeof body?.foto_fechamento === 'string' && body.foto_fechamento) {
+      fotoFechamento = await salvarImagem(body.foto_fechamento, 'caixa');
+    }
     let caixa;
     try {
-      caixa = await fecharCaixa(db, empresa.id, aberto.id, body, empresa.por);
+      caixa = await fecharCaixa(
+        db,
+        empresa.id,
+        aberto.id,
+        { ...body, foto_fechamento: fotoFechamento },
+        empresa.por
+      );
     } catch (erro) {
+      if (fotoFechamento) await apagarImagem(fotoFechamento).catch(() => {});
       throw new HttpError(400, erro.message);
     }
-    if (!caixa) throw new HttpError(409, 'O caixa já foi fechado.');
+    if (!caixa) {
+      if (fotoFechamento) await apagarImagem(fotoFechamento).catch(() => {});
+      throw new HttpError(409, 'O caixa já foi fechado.');
+    }
     responderJson(res, 200, { ok: true, caixa: await resumoCaixa(db, caixa) });
     return;
   }
@@ -1049,8 +1065,9 @@ async function rotear(req, res) {
   if (caixaMatch && metodo === 'DELETE') {
     limitarAcao(req, limitadorAcoes, 'caixa-excluir');
     const empresa = await empresaDoCaixa(req, req.admin ? url.searchParams.get('empresa_id') : req.empresaId);
-    const ok = await excluirCaixa(db, empresa.id, Number(caixaMatch[1]));
-    if (!ok) throw new HttpError(404, 'Caixa não encontrado.');
+    const exclusao = await excluirCaixa(db, empresa.id, Number(caixaMatch[1]));
+    if (!exclusao.ok) throw new HttpError(404, 'Caixa não encontrado.');
+    if (exclusao.foto) await apagarImagem(exclusao.foto).catch(() => {});
     responderJson(res, 200, { ok: true });
     return;
   }
@@ -1273,6 +1290,24 @@ async function rotear(req, res) {
       responderJson(res, status >= 400 && status < 600 ? status : 502, {
         ok: false,
         erro: erro?.message || 'Nao foi possivel analisar a nota.',
+        codigo: erro?.codigo || 'ia',
+      });
+    }
+    return;
+  }
+
+  if (caminho === '/api/ia/fechamento' && metodo === 'POST') {
+    limitarAcao(req, limitadorIA, 'ia-fechamento');
+    const body = await lerJson(req);
+    try {
+      const resultado = await extrairFechamento(await configIA(db), body.imagem);
+      responderJson(res, 200, { ok: true, ...resultado });
+    } catch (erro) {
+      if (erro instanceof HttpError) throw erro;
+      const status = Number(erro?.status) || 502;
+      responderJson(res, status >= 400 && status < 600 ? status : 502, {
+        ok: false,
+        erro: erro?.message || 'Não foi possível ler o fechamento.',
         codigo: erro?.codigo || 'ia',
       });
     }

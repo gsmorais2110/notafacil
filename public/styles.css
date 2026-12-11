@@ -2034,3 +2034,32 @@ button, [role="button"], .chip, .menu-botao, .sidebar-fechar, .btn, .btn-icone, 
   .caixa-mov-item em { flex-basis: 100%; }
   .caixa-hist-info { display: none; }
 }
+
+/* Foto do fechamento de caixa */
+.caixa-foto-fechamento { margin-top: 14px; display: grid; gap: 8px; }
+.caixa-foto-titulo { font-weight: 700; font-size: 0.9375rem; }
+.caixa-foto-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.caixa-foto-acoes .btn { min-height: 44px; }
+.caixa-foto-previa { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.caixa-foto-previa[hidden] { display: none; }
+.caixa-foto-previa img {
+  width: 132px; height: 132px; object-fit: cover;
+  border: 1px solid var(--linha); border-radius: 12px; background: var(--superficie);
+}
+.caixa-foto-previa-acoes { display: flex; flex-direction: column; gap: 8px; }
+.caixa-foto-previa-acoes .btn { min-height: 44px; }
+.caixa-hist-foto {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  margin-top: 10px; padding: 8px; text-align: left;
+  border: 1px solid var(--linha); border-radius: 12px;
+  background: var(--superficie); color: var(--tinta); font: inherit;
+  font-weight: 600; cursor: pointer; min-height: 44px;
+}
+.caixa-hist-foto img {
+  width: 56px; height: 56px; object-fit: cover; border-radius: 8px;
+  border: 1px solid var(--linha);
+}
+.caixa-hist-foto span { display: inline-flex; align-items: center; gap: 6px; }
+@media (hover: hover) and (pointer: fine) {
+  .caixa-hist-foto:hover { border-color: var(--acento); background: var(--acento-claro); }
+}

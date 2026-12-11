@@ -1,4 +1,5 @@
-import { api, confirmar, esc, fmtData, fmtMoeda, fmtValorInput, icon, numeroBR, toast } from '../comum.js';
+import { abrirZoom, api, confirmar, esc, fmtData, fmtMoeda, fmtValorInput, icon, numeroBR, toast } from '../comum.js';
+import { prepararImagem } from './editor.js';
 
 const estado = {
   empresaSel: '',
@@ -93,7 +94,7 @@ function graficoFormasPagamento(notas) {
     <p class="campo-dica">Conta só notas sem conta vinculada — as vinculadas já entram pelas contas pagas/recebidas.</p>`;
 }
 
-function textoResumo({ titulo, dataReferencia, resumo, notas, contado = null, observacoes = '' }) {
+function textoResumo({ titulo, dataReferencia, resumo, notas, contado = null, observacoes = '', foto = false }) {
   const r = resumo || {};
   const linhas = [
     titulo,
@@ -116,6 +117,7 @@ function textoResumo({ titulo, dataReferencia, resumo, notas, contado = null, ob
     linhas.push(`Valor contado: ${fmtMoeda(contado)}`);
     linhas.push(`Diferença: ${fmtDiferenca(diferenca)} (${rotuloDiferenca(diferenca)})`);
   }
+  if (foto) linhas.push('Foto do fechamento anexada no NotaFácil.');
   if (observacoes) linhas.push(`Obs.: ${observacoes}`);
   return linhas.join('\n');
 }
@@ -222,6 +224,14 @@ function listaHistorico(historico) {
             ${linhaResumo('Saídas manuais', c.total_saidas_manuais, '', 'saida')}
             ${linhaResumo('Saldo final', c.saldo_final, '', 'total')}
             ${c.observacoes ? `<p class="campo-dica">${esc(c.observacoes)}</p>` : ''}
+            ${
+              c.foto_fechamento_url
+                ? `<button class="caixa-hist-foto" type="button" data-foto-hist="${idx}" aria-label="Ampliar foto do fechamento">
+                     <img src="${esc(c.foto_fechamento_url)}" alt="Foto do fechamento de ${fmtDia(c.data_referencia)}" loading="lazy" />
+                     <span>${icon('busca', 15)} Foto do fechamento</span>
+                   </button>`
+                : ''
+            }
             <div class="caixa-hist-acoes">
               <button class="btn btn-secundario btn-pequeno" type="button" data-copiar-hist="${idx}">${icon('copiar', 15)} Copiar resumo</button>
               <button class="btn btn-fantasma btn-pequeno btn-excluir-caixa" type="button" data-excluir-hist="${idx}">${icon('lixeira', 15)} Excluir caixa</button>
@@ -395,6 +405,21 @@ function caixaAberto(dados) {
           <label>Observações do fechamento (opcional)</label>
           <input data-obs-fechar maxlength="500" placeholder="Ex.: conferido por…" />
         </div>
+      </div>
+      <div class="caixa-foto-fechamento">
+        <span class="caixa-foto-titulo">Foto do fechamento (opcional)</span>
+        <div class="caixa-foto-acoes" data-foto-acoes>
+          <label class="btn btn-secundario btn-anexar"><input class="input-arquivo" type="file" accept="image/*" capture="environment" data-foto-camera aria-label="Fotografar o fechamento" />${icon('camera', 17)} Fotografar</label>
+          <label class="btn btn-fantasma btn-anexar"><input class="input-arquivo" type="file" accept="image/*" data-foto-galeria aria-label="Escolher foto do fechamento" />${icon('imagem', 17)} Galeria</label>
+        </div>
+        <div class="caixa-foto-previa" data-foto-previa hidden>
+          <img data-foto-img alt="Foto do fechamento anexada" />
+          <div class="caixa-foto-previa-acoes">
+            <label class="btn btn-secundario btn-pequeno btn-anexar"><input class="input-arquivo" type="file" accept="image/*" capture="environment" data-foto-trocar aria-label="Trocar foto do fechamento" />Trocar foto</label>
+            <button class="btn btn-fantasma btn-pequeno" type="button" data-foto-remover>Remover</button>
+          </div>
+        </div>
+        <p class="campo-dica" data-foto-status aria-live="polite">Anexe a foto do fechamento e a IA preenche o valor contado. Você pode corrigir antes de fechar.</p>
       </div>
       <div class="caixa-diferenca" data-diferenca aria-live="polite">Informe o valor contado para conferir a diferença.</div>
       <div class="caixa-fechamento-acoes">
@@ -571,6 +596,71 @@ export async function renderCaixa(main) {
     };
     campoContado?.addEventListener('input', atualizarDiferenca);
 
+    // Foto do fechamento: anexa, IA lê o valor contado e preenche o campo.
+    let fotoFechamento = null;
+    const previaFoto = main.querySelector('[data-foto-previa]');
+    const imgFoto = main.querySelector('[data-foto-img]');
+    const statusFoto = main.querySelector('[data-foto-status]');
+    const definirStatusFoto = (texto) => {
+      if (statusFoto) statusFoto.textContent = texto;
+    };
+    const anexarFotoFechamento = async (arquivo) => {
+      if (!arquivo) return;
+      try {
+        const { grande, ia } = await prepararImagem(arquivo);
+        fotoFechamento = grande;
+        if (imgFoto) imgFoto.src = grande;
+        if (previaFoto) previaFoto.hidden = false;
+        definirStatusFoto('Foto anexada. Lendo o valor contado com IA…');
+        try {
+          const resultado = await api('/api/ia/fechamento', {
+            method: 'POST',
+            body: JSON.stringify({ imagem: ia }),
+          });
+          const valor = resultado?.fechamento?.valor_contado;
+          if (valor !== null && valor !== undefined && Number(valor) > 0) {
+            if (campoContado) campoContado.value = fmtValorInput(valor);
+            atualizarDiferenca();
+            definirStatusFoto(
+              `IA leu ${fmtMoeda(valor)} na foto e preencheu o valor contado. Confira e corrija se precisar.`
+            );
+            toast('Valor contado preenchido pela IA.', 'ok');
+          } else {
+            definirStatusFoto(
+              'A IA não encontrou o valor contado nesta foto. Informe o valor manualmente; a foto fica anexada ao fechamento.'
+            );
+          }
+        } catch (erro) {
+          definirStatusFoto(
+            `Não consegui ler a foto com IA (${erro.message}). Informe o valor manualmente; a foto fica anexada ao fechamento.`
+          );
+        }
+      } catch (erro) {
+        toast(erro.message || 'Não foi possível usar esta imagem.', 'erro');
+      }
+    };
+    for (const seletor of ['[data-foto-camera]', '[data-foto-galeria]', '[data-foto-trocar]']) {
+      main.querySelector(seletor)?.addEventListener('change', async (e) => {
+        const arquivo = e.target.files?.[0];
+        e.target.value = '';
+        await anexarFotoFechamento(arquivo);
+      });
+    }
+    main.querySelector('[data-foto-remover]')?.addEventListener('click', () => {
+      fotoFechamento = null;
+      if (previaFoto) previaFoto.hidden = true;
+      if (imgFoto) imgFoto.removeAttribute('src');
+      definirStatusFoto('Foto removida. Anexe outra ou feche sem foto.');
+    });
+    main.querySelectorAll('[data-foto-hist]').forEach((botao) =>
+      botao.addEventListener('click', () => {
+        const c = (dados.historico || [])[Number(botao.dataset.fotoHist)];
+        if (c?.foto_fechamento_url) {
+          abrirZoom(c.foto_fechamento_url, `Foto do fechamento de ${fmtDia(c.data_referencia)}`);
+        }
+      })
+    );
+
     const copiarResumo = async (texto) => {
       const ok = await copiarTexto(texto);
       toast(ok ? 'Resumo copiado. É só colar onde quiser.' : 'Não consegui copiar automaticamente neste navegador.', ok ? 'ok' : 'erro');
@@ -587,6 +677,7 @@ export async function renderCaixa(main) {
           resumo: c.resumo,
           notas: c.notas,
           contado: bruto ? numeroBR(bruto) : null,
+          foto: Boolean(fotoFechamento),
           observacoes: main.querySelector('[data-obs-fechar]')?.value.trim() || '',
         })
       );
@@ -602,6 +693,7 @@ export async function renderCaixa(main) {
             dataReferencia: c.data_referencia,
             resumo: c,
             notas: [],
+            foto: Boolean(c.foto_fechamento_url),
             observacoes: c.observacoes || '',
           })
         );
@@ -664,9 +756,11 @@ export async function renderCaixa(main) {
       const contado = bruto ? numeroBR(bruto) : null;
       const diferenca = contado === null ? null : arredondar(contado - previsto());
       const texto =
-        contado === null
-          ? `Saldo previsto de ${fmtMoeda(previsto())}, sem valor contado informado. O resumo será gravado no histórico e não poderá ser alterado.`
-          : `Saldo previsto: ${fmtMoeda(previsto())}. Valor contado: ${fmtMoeda(contado)}. Diferença: ${fmtDiferenca(diferenca)} (${rotuloDiferenca(diferenca)}). O resumo será gravado no histórico e não poderá ser alterado.`;
+        (contado === null
+          ? `Saldo previsto de ${fmtMoeda(previsto())}, sem valor contado informado.`
+          : `Saldo previsto: ${fmtMoeda(previsto())}. Valor contado: ${fmtMoeda(contado)}. Diferença: ${fmtDiferenca(diferenca)} (${rotuloDiferenca(diferenca)}).`) +
+        (fotoFechamento ? ' A foto do fechamento fica anexada no histórico.' : '') +
+        ' O resumo será gravado no histórico e não poderá ser alterado.';
       const ok = await confirmar({
         titulo: 'Fechar o caixa agora?',
         texto,
@@ -687,6 +781,7 @@ export async function renderCaixa(main) {
           body: JSON.stringify({
             caixa_id: dados.aberto?.id,
             observacoes,
+            foto_fechamento: fotoFechamento || undefined,
             empresa_id: empresaId() || undefined,
           }),
         });
