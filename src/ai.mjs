@@ -213,6 +213,13 @@ function ajustesVelocidade(cfg) {
     extra.chat_template_kwargs = { enable_thinking: false };
   }
 
+  // Qwen na Groq é modelo de raciocínio: sem desligar, ele "pensa" por
+  // vários segundos antes do JSON. reasoning_effort none corta esse tempo.
+  if ((cfg.provider === 'groq' || /api\.groq\.com/i.test(String(cfg.base_url || ''))) &&
+      /qwen/i.test(String(cfg.model || ''))) {
+    extra.reasoning_effort = 'none';
+  }
+
   // Mantém o modelo carregado entre leituras no Ollama local.
   if (cfg.provider === 'ollama' || ehLocal(cfg.base_url)) {
     extra.keep_alive = '30m';
@@ -234,19 +241,19 @@ function urlModelos(baseUrl) {
   return `${base}/models`;
 }
 
-function mensagemPorStatus(status, detalhe) {
+export function mensagemPorStatus(status, detalhe) {
   const texto = String(detalhe || '');
   if (/content safety|content[_ ]filter|safety screening/i.test(texto)) {
     return 'A triagem de segurança de imagens do provedor de IA está indisponível no momento. Tente novamente em instantes.';
+  }
+  if (status === 429 || /rate limit|too many requests|limite de uso/i.test(texto)) {
+    return 'Limite de uso da IA atingido no momento. Aguarde alguns segundos e tente de novo.';
   }
   if (status === 401 || status === 403) {
     return 'Chave de API inválida ou sem permissão. Confira a chave nas configurações.';
   }
   if (status === 404) {
     return 'Modelo de IA não encontrado (pode ter sido retirado pelo provedor). Confira o nome do modelo nas configurações.';
-  }
-  if (status === 429) {
-    return 'Limite de uso atingido no provedor de IA. Tente novamente em instantes.';
   }
   if (status >= 500) {
     return 'O provedor de IA está fora do ar no momento. Tente novamente em instantes.';
@@ -255,7 +262,17 @@ function mensagemPorStatus(status, detalhe) {
   return limpo ? `Erro do provedor de IA: ${limpo}` : 'Não foi possível falar com o provedor de IA.';
 }
 
-async function requisicao(url, opcoes, timeoutMs = 120000) {
+function codigoPorStatus(status, detalhe) {
+  const texto = String(detalhe || '');
+  if (/content safety|content[_ ]filter|safety screening/i.test(texto)) return 'triagem';
+  if (status === 429 || /rate limit|too many requests/i.test(texto)) return 'limite';
+  if (status === 401 || status === 403) return 'chave';
+  if (status === 404) return 'modelo';
+  if (status >= 500) return 'provedor_fora';
+  return 'provedor';
+}
+
+async function requisicao(url, opcoes, timeoutMs = 45000) {
   let resposta;
   try {
     resposta = await fetch(url, {
@@ -264,7 +281,7 @@ async function requisicao(url, opcoes, timeoutMs = 120000) {
     });
   } catch (erro) {
     if (erro?.name === 'TimeoutError') {
-      throw new ErroIA('A IA demorou demais para responder. Tente novamente.', 504, 'timeout');
+      throw new ErroIA('A IA demorou demais para responder. Tente de novo — se repetir, tente outra foto.', 504, 'timeout');
     }
     throw new ErroIA(
       'Não foi possível conectar ao provedor de IA. Confira a internet e o endereço configurado.',
@@ -283,14 +300,37 @@ async function requisicao(url, opcoes, timeoutMs = 120000) {
 
   if (!resposta.ok) {
     const detalhe = json?.error?.message || json?.message || texto;
-    throw new ErroIA(
+    const erro = new ErroIA(
       mensagemPorStatus(resposta.status, detalhe),
       resposta.status,
-      'provedor'
+      codigoPorStatus(resposta.status, detalhe)
     );
+    const retryAfter = Number(resposta.headers.get('retry-after'));
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      erro.retryAfterMs = Math.min(retryAfter * 1000, 10000);
+    }
+    throw erro;
   }
 
   return json ?? { bruto: texto };
+}
+
+// Uma repetição curta em falha passageira (limite, timeout, conexão, 5xx),
+// respeitando Retry-After. Só no último provedor da fila: com reserva
+// disponível, trocar de provedor é mais rápido que insistir no que falhou.
+async function requisicaoComRetry(url, opcoes, permitirRetry = true) {
+  try {
+    return await requisicao(url, opcoes);
+  } catch (erro) {
+    const passageiro =
+      erro instanceof ErroIA &&
+      (erro.codigo === 'limite' || erro.codigo === 'timeout' ||
+       erro.codigo === 'conexao' || erro.codigo === 'provedor_fora');
+    if (!permitirRetry || !passageiro) throw erro;
+    const espera = erro.retryAfterMs ?? 1500;
+    await new Promise((r) => setTimeout(r, espera));
+    return requisicao(url, opcoes);
+  }
 }
 
 function conteudoParaTexto(conteudo) {
@@ -353,16 +393,48 @@ function erroRecuperavel(erro) {
   );
 }
 
+// Se o principal acabou de falhar de forma recuperável (ex.: triagem de
+// imagem da NVIDIA fora do ar), não gastar tempo tentando ele de novo a
+// cada foto: por 10 min vai direto ao reserva. Se o reserva falhar, tenta
+// o principal; sucesso do principal limpa o cache e ele volta a ser o
+// primeiro automaticamente.
+const principalFalhouAte = new Map();
+const CACHE_FALHA_MS = 10 * 60 * 1000;
+
 async function comReserva(cfg, executar) {
-  try {
-    return await executar(cfg);
-  } catch (erro) {
-    const reserva = cfg?.fallback;
-    if (!reserva || !erroRecuperavel(erro)) throw erro;
+  const reserva = cfg?.fallback;
+  const chave = `${cfg?.base_url}|${cfg?.model}`;
+  const principalEmCache = reserva && (principalFalhouAte.get(chave) || 0) > Date.now();
+
+  const tentar = async (c, ehReserva) => {
+    const resultado = await executar(c, !reserva || ehReserva);
+    if (ehReserva) resultado.meta = { ...resultado.meta, fallback: true };
+    return resultado;
+  };
+
+  if (principalEmCache) {
     try {
-      const resultado = await executar(reserva);
-      resultado.meta = { ...resultado.meta, fallback: true };
-      return resultado;
+      return await tentar(reserva, true);
+    } catch (erroReserva) {
+      try {
+        const resultado = await tentar(cfg, false);
+        principalFalhouAte.delete(chave);
+        return resultado;
+      } catch {
+        throw erroReserva;
+      }
+    }
+  }
+
+  try {
+    const resultado = await tentar(cfg, false);
+    principalFalhouAte.delete(chave);
+    return resultado;
+  } catch (erro) {
+    if (!reserva || !erroRecuperavel(erro)) throw erro;
+    principalFalhouAte.set(chave, Date.now() + CACHE_FALHA_MS);
+    try {
+      return await tentar(reserva, true);
     } catch (erroReserva) {
       throw new ErroIA(
         `${erro.message} O provedor reserva também falhou: ${erroReserva.message}`,
@@ -374,7 +446,7 @@ async function comReserva(cfg, executar) {
 }
 
 export async function extrairNota(cfg, dataUrl) {
-  return comReserva(cfg, (c) => extrairNotaUm(c, dataUrl));
+  return comReserva(cfg, (c, retry) => extrairNotaUm(c, dataUrl, retry));
 }
 
 const PROMPT_FECHAMENTO = `Você lê fotos de fechamento de caixa de comércio brasileiro: relatório de fechamento, contagem de dinheiro, sangria, comprovante de maquininha ou anotação de conferência.
@@ -404,10 +476,10 @@ function numeroPositivo(valor) {
 }
 
 export async function extrairFechamento(cfg, dataUrl) {
-  return comReserva(cfg, (c) => extrairFechamentoUm(c, dataUrl));
+  return comReserva(cfg, (c, retry) => extrairFechamentoUm(c, dataUrl, retry));
 }
 
-async function extrairFechamentoUm(cfg, dataUrl) {
+async function extrairFechamentoUm(cfg, dataUrl, permitirRetry = true) {
   validarConfig(cfg);
   if (typeof dataUrl !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/i.test(dataUrl)) {
     throw new ErroIA('Envie uma foto em JPG, PNG ou WebP.', 400, 'imagem');
@@ -432,14 +504,14 @@ async function extrairFechamentoUm(cfg, dataUrl) {
       },
     ],
   };
-  const resposta = await requisicao(urlChat(cfg.base_url), {
+  const resposta = await requisicaoComRetry(urlChat(cfg.base_url), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(cfg.api_key ? { Authorization: `Bearer ${cfg.api_key}` } : {}),
     },
     body: JSON.stringify(corpo),
-  });
+  }, permitirRetry);
   const mensagem = resposta?.choices?.[0]?.message;
   const texto = conteudoParaTexto(mensagem?.content ?? mensagem?.reasoning_content);
   if (!texto) {
@@ -463,7 +535,7 @@ async function extrairFechamentoUm(cfg, dataUrl) {
   };
 }
 
-async function extrairNotaUm(cfg, dataUrl) {
+async function extrairNotaUm(cfg, dataUrl, permitirRetry = true) {
   validarConfig(cfg);
 
   if (typeof dataUrl !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/i.test(dataUrl)) {
@@ -491,14 +563,14 @@ async function extrairNotaUm(cfg, dataUrl) {
     ],
   };
 
-  const resposta = await requisicao(urlChat(cfg.base_url), {
+  const resposta = await requisicaoComRetry(urlChat(cfg.base_url), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(cfg.api_key ? { Authorization: `Bearer ${cfg.api_key}` } : {}),
     },
     body: JSON.stringify(corpo),
-  });
+  }, permitirRetry);
 
   const mensagem = resposta?.choices?.[0]?.message;
   const conteudo = mensagem?.content ?? mensagem?.reasoning_content;
@@ -509,6 +581,13 @@ async function extrairNotaUm(cfg, dataUrl) {
 
   const bruto = extrairJSON(texto);
   const nota = normalizarNota(bruto, { origem: 'ia' });
+  if (!nota.emitente_nome && !nota.valor_total && !(nota.itens || []).length) {
+    throw new ErroIA(
+      'Não consegui ler os dados desta foto. Aproxime a nota, procure mais luz e evite reflexo, ou preencha manualmente.',
+      422,
+      'ilegivel'
+    );
+  }
 
   return {
     nota,

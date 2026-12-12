@@ -49,6 +49,9 @@ function pararStatus() {
   }
 }
 
+let analiseInicio = 0;
+let controleAnalise = null;
+
 function iniciarStatus() {
   const textos = [
     'Lendo a nota…',
@@ -56,13 +59,21 @@ function iniciarStatus() {
     'Conferindo valores e tributos…',
     'Organizando os dados…',
   ];
-  let indice = 0;
+  analiseInicio = Date.now();
   pararStatus();
   timerStatus = setInterval(() => {
-    indice = (indice + 1) % textos.length;
+    const segundos = Math.floor((Date.now() - analiseInicio) / 1000);
+    const indice = Math.min(textos.length - 1, Math.floor(segundos / 4));
     const alvo = document.querySelector('[data-status-analise]');
-    if (alvo) alvo.textContent = textos[indice];
-  }, 2400);
+    if (alvo) {
+      alvo.textContent =
+        segundos >= 12
+          ? `${textos[indice]} (${segundos}s — a IA está demorando, pode cancelar e tentar de novo)`
+          : `${textos[indice]} (${segundos}s)`;
+    }
+    const barra = document.querySelector('[data-progresso-analise]');
+    if (barra) barra.style.width = `${Math.min(92, 12 + segundos * 7)}%`;
+  }, 500);
 }
 
 function statusAtual() {
@@ -154,12 +165,25 @@ export async function prepararImagem(arquivo) {
     const pequena = redimensionar(bitmap, 360);
     return {
       grande: grande.toDataURL('image/jpeg', 0.86),
-      ia: media.toDataURL('image/jpeg', 0.82),
+      ia: jpegParaIA(media),
       pequena: pequena.toDataURL('image/jpeg', 0.72),
     };
   } finally {
     if (typeof bitmap.close === 'function') bitmap.close();
   }
+}
+
+// Foto para a IA: 1280 px preserva o texto da nota e sobe rápido. Se mesmo
+// assim o JPEG ficar pesado (foto com muito detalhe/ruído), baixa a
+// qualidade em degraus até caber — a foto guardada (1800 px) não muda.
+function jpegParaIA(canvas) {
+  let qualidade = 0.8;
+  let url = canvas.toDataURL('image/jpeg', qualidade);
+  while (url.length > 900_000 && qualidade > 0.55) {
+    qualidade -= 0.08;
+    url = canvas.toDataURL('image/jpeg', qualidade);
+  }
+  return url;
 }
 
 // A IA não precisa da foto em tamanho máximo: 1280 px já preserva o texto e
@@ -169,7 +193,7 @@ async function reduzirParaIA(imagem, maiorLado = 1280) {
     const blob = await (await fetch(imagem)).blob();
     const bitmap = await carregarBitmap(blob);
     try {
-      return redimensionar(bitmap, maiorLado).toDataURL('image/jpeg', 0.82);
+      return jpegParaIA(redimensionar(bitmap, maiorLado));
     } finally {
       if (typeof bitmap.close === 'function') bitmap.close();
     }
@@ -219,6 +243,8 @@ function paginaEditor() {
         <div class="linha-varredura"></div>
         <span class="spinner pequeno" aria-hidden="true"></span>
         <p data-status-analise>${esc(statusAtual())}</p>
+        <div class="analise-progresso" aria-hidden="true"><span data-progresso-analise></span></div>
+        <button class="btn btn-fantasma btn-pequeno" type="button" data-cancelar-analise>Cancelar análise</button>
       </div>`
     : '';
 
@@ -349,6 +375,9 @@ function ligar(main) {
   });
 
   main.querySelector('[data-analisar]')?.addEventListener('click', () => analisar(main));
+  main.querySelector('[data-cancelar-analise]')?.addEventListener('click', () => {
+    controleAnalise?.abort();
+  });
   main.querySelector('[data-conferida]')?.addEventListener('change', () => atualizarSalvar(main));
   main.querySelector('[data-salvar]')?.addEventListener('click', () => salvar(main));
   main.querySelector('[data-cancelar]')?.addEventListener('click', () => {
@@ -418,9 +447,11 @@ async function analisar(main) {
       imagem = await reduzirParaIA(original);
     }
 
+    controleAnalise = new AbortController();
     const resultado = await api('/api/ia/extrair', {
       method: 'POST',
       body: JSON.stringify({ imagem }),
+      signal: controleAnalise.signal,
     });
 
     const nota = resultado.nota || {};
@@ -445,10 +476,19 @@ async function analisar(main) {
     }
   } catch (erro) {
     editor.analisando = false;
+    if (erro?.name === 'AbortError' || controleAnalise?.signal.aborted) {
+      editor.erroIA = '';
+      pagina(main);
+      ligar(main);
+      toast('Análise cancelada. Toque em Analisar com IA para tentar de novo.', 'info');
+      return;
+    }
     editor.erroIA = erro.message;
     pagina(main);
     ligar(main);
     toast(erro.message, 'erro');
+  } finally {
+    controleAnalise = null;
   }
 }
 

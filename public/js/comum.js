@@ -202,7 +202,8 @@ export async function api(caminho, opcoes = {}) {
   let resposta;
   try {
     resposta = await fetch(caminho, { ...opcoes, headers });
-  } catch {
+  } catch (erro) {
+    if (erro?.name === 'AbortError') throw erro;
     throw new ApiError('Não foi possível conectar ao sistema. Verifique se o servidor está rodando.', 0);
   }
 

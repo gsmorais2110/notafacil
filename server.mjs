@@ -92,7 +92,7 @@ try {
 const PUBLICO = path.join(AQUI, 'public');
 const PORTA = Number(process.env.PORT || 3210);
 const HOST = process.env.HOST || process.env.IP || '0.0.0.0';
-const VERSAO = '2.0.1';
+const VERSAO = '2.0.2';
 
 const db = await abrirBanco();
 const limitadorLogin = criarLimitador();

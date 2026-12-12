@@ -6,7 +6,7 @@
   // Versão desta página (manter igual à do servidor/package.json). O
   // cliente compara com /api/versao e avisa quando o servidor já tem
   // versão mais nova do que a aberta no aparelho.
-  var VERSAO_PAGINA = '2.0.1';
+  var VERSAO_PAGINA = '2.0.2';
   var eventoInstalar = null;
   var instalado = false;
   var registroSW = null;

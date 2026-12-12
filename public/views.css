@@ -351,6 +351,23 @@
 }
 
 
+.analise-progresso {
+  width: min(260px, 80%);
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+.analise-progresso span {
+  display: block;
+  height: 100%;
+  width: 12%;
+  border-radius: inherit;
+  background: #7fd6a8;
+  transition: width 0.5s ease;
+}
+.analise-capa .btn-fantasma { color: #ffffff; min-height: 44px; }
+
 .analise-capa p {
   font-size: 0.875rem;
   font-weight: 600;
