@@ -164,6 +164,13 @@ export async function configIA(db) {
     (ambiente.base_url !== principal.base_url || ambiente.model !== principal.model)
       ? ambiente
       : null;
+  // AI_PRINCIPAL=ambiente inverte a ordem: o provedor do ambiente vira o
+  // principal e o do banco fica de reserva. Medido em 2026-12-12: Groq
+  // (ambiente) lê em ~4s, NVIDIA (banco) em ~13s; no limite de tokens da
+  // Groq (429), a NVIDIA assume como reserva em vez de dar erro.
+  if (reserva && String(process.env.AI_PRINCIPAL || '').trim() === 'ambiente') {
+    return { ...reserva, fallback: principal };
+  }
   return { ...principal, fallback: reserva };
 }
 
@@ -546,7 +553,7 @@ async function extrairNotaUm(cfg, dataUrl, permitirRetry = true) {
   const corpo = {
     model: cfg.model,
     temperature: 0.1,
-    max_tokens: 2500,
+    max_tokens: 1600,
     ...ajustesVelocidade(cfg),
     messages: [
       { role: 'system', content: PROMPT_SISTEMA },
