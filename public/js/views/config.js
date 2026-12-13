@@ -95,7 +95,7 @@ export async function renderConfig(main) {
             </div>
             <div class="campo">
               <label for="ai_model">Modelo com visão</label>
-              <input id="ai_model" type="text" data-model value="${esc(modeloExibido)}" placeholder="gemini-2.5-flash" autocomplete="off" spellcheck="false" />
+              <input id="ai_model" type="text" data-model value="${esc(modeloExibido)}" placeholder="gemini-3.8-flash" autocomplete="off" spellcheck="false" />
             </div>
             <div class="campo">
               <label for="ai_key">Chave de API</label>

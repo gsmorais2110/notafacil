@@ -5,7 +5,7 @@ export const PRESETS = {
   google: {
     nome: 'Google Gemini',
     base_url: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.8-flash',
     dica: 'Tem plano gratuito. Crie uma chave no Google AI Studio.',
   },
   openai: {
@@ -17,7 +17,7 @@ export const PRESETS = {
   openrouter: {
     nome: 'OpenRouter',
     base_url: 'https://openrouter.ai/api/v1',
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.8-flash',
     dica: 'Vários modelos com uma única chave.',
   },
   nvidia: {
@@ -148,15 +148,35 @@ function configAmbiente() {
   return { base_url: base, model, api_key: apiKey, provider };
 }
 
+// Modelos Gemini 2.5 foram aposentados: desde 2026-12-01 projetos novos
+// não acessam gemini-2.5-flash/pro (403 PERMISSION_DENIED). Config salva
+// com o modelo antigo é normalizada na leitura pro sucessor atual, sem
+// apagar a chave nem exigir reeditar nos Ajustes.
+export function normalizarModeloLegado(cfg) {
+  if (!cfg) return cfg;
+  const base = String(cfg.base_url || '');
+  const model = String(cfg.model || '').trim();
+  if (/generativelanguage\.googleapis\.com/i.test(base) &&
+      /^gemini-2\.5-(flash|pro)$/i.test(model)) {
+    return { ...cfg, model: PRESETS.google.model };
+  }
+  if (/openrouter\.ai/i.test(base) &&
+      /^google\/gemini-2\.5-(flash|pro)$/i.test(model)) {
+    return { ...cfg, model: PRESETS.openrouter.model };
+  }
+  return cfg;
+}
+
 export async function configIA(db) {
   const cfg = await lerConfig(db);
-  const ambiente = configAmbiente();
-  const principal = {
+  const ambienteBruto = configAmbiente();
+  const ambiente = ambienteBruto ? normalizarModeloLegado(ambienteBruto) : null;
+  const principal = normalizarModeloLegado({
     base_url: (cfg.ai_base_url || '').trim(),
     model: (cfg.ai_model || '').trim(),
     api_key: (cfg.ai_api_key || '').trim(),
     provider: (cfg.ai_provider || '').trim(),
-  };
+  });
 
   // Sem config no banco, o ambiente é o principal. Com config no banco, o
   // ambiente (se diferente) fica como reserva automático.
@@ -252,6 +272,17 @@ function urlModelos(baseUrl) {
   return `${base}/models`;
 }
 
+// Motivo do provedor em forma segura: curto, sem nada que pareça chave.
+export function detalheSeguro(detalhe) {
+  return String(detalhe || '')
+    .replace(/\b(AIza[\w-]{10,}|gsk_[\w-]{10,}|nvapi-[\w-]{10,}|sk-[\w-]{10,})\b/g, '[chave omitida]')
+    .replace(/Bearer\s+[\w.-]+/gi, 'Bearer [omitido]')
+    .replace(/\b[\w-]{40,}\b/g, '[omitido]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 220);
+}
+
 export function mensagemPorStatus(status, detalhe) {
   const texto = String(detalhe || '');
   if (/content safety|content[_ ]filter|safety screening/i.test(texto)) {
@@ -261,7 +292,8 @@ export function mensagemPorStatus(status, detalhe) {
     return 'Limite de uso da IA atingido no momento. Aguarde alguns segundos e tente de novo.';
   }
   if (status === 401 || status === 403) {
-    return 'Chave de API inválida ou sem permissão. Confira a chave nas configurações.';
+    const motivo = detalheSeguro(texto);
+    return `Chave de API inválida ou sem permissão (${status}${motivo ? `: ${motivo}` : ''}). Confira a chave e o modelo nas configurações.`;
   }
   if (status === 404) {
     return 'Modelo de IA não encontrado (pode ter sido retirado pelo provedor). Confira o nome do modelo nas configurações.';
@@ -310,7 +342,8 @@ async function requisicao(url, opcoes, timeoutMs = 45000) {
   }
 
   if (!resposta.ok) {
-    const detalhe = json?.error?.message || json?.message || texto;
+    const detalhe = [json?.error?.status, json?.error?.message || json?.message]
+      .filter(Boolean).join(' — ') || texto;
     const erro = new ErroIA(
       mensagemPorStatus(resposta.status, detalhe),
       resposta.status,
@@ -688,8 +721,24 @@ async function extrairNotaUm(cfg, dataUrl, permitirRetry = true) {
 
 export async function testarConexao(cfg) {
   const principal = await testarConexaoUm(cfg);
-  if (principal.ok || !cfg?.fallback) return principal;
+  if (!cfg?.fallback) return principal;
+  // Testa os dois: principal ok não pode mascarar reserva com chave/modelo
+  // quebrado (ex.: Gemini salvo nos Ajustes enquanto o Groq é o principal).
   const reserva = await testarConexaoUm(cfg.fallback);
+  if (principal.ok && reserva.ok) {
+    return {
+      ok: true,
+      mensagem: `Conexão funcionando: principal (${cfg.model}) e reserva (${cfg.fallback.model}).`,
+      aviso: Boolean(principal.aviso || reserva.aviso),
+    };
+  }
+  if (principal.ok) {
+    return {
+      ok: true,
+      aviso: true,
+      mensagem: `Principal (${cfg.model}) funcionando, mas o reserva (${cfg.fallback.model}) falhou: ${reserva.erro}`,
+    };
+  }
   if (reserva.ok) {
     return {
       ok: true,
