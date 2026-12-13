@@ -161,7 +161,7 @@ export async function prepararImagem(arquivo) {
   const bitmap = await carregarBitmap(arquivo);
   try {
     const grande = redimensionar(bitmap, 1800);
-    const media = redimensionar(bitmap, 1280);
+    const media = redimensionar(bitmap, 1800);
     const pequena = redimensionar(bitmap, 360);
     return {
       grande: grande.toDataURL('image/jpeg', 0.86),
@@ -173,22 +173,20 @@ export async function prepararImagem(arquivo) {
   }
 }
 
-// Foto para a IA: 1280 px preserva o texto da nota e sobe rápido. Se mesmo
-// assim o JPEG ficar pesado (foto com muito detalhe/ruído), baixa a
-// qualidade em degraus até caber — a foto guardada (1800 px) não muda.
+// Foto para a IA: 1800 px — cupom longo a 1280 px encolhe a largura e a
+// fonte miúda some (medido: mesmo tempo/tokens na Groq, leitura melhor).
+// Se o JPEG ficar pesado, baixa a qualidade em degraus até caber.
 function jpegParaIA(canvas) {
-  let qualidade = 0.8;
+  let qualidade = 0.85;
   let url = canvas.toDataURL('image/jpeg', qualidade);
-  while (url.length > 900_000 && qualidade > 0.55) {
+  while (url.length > 1_200_000 && qualidade > 0.55) {
     qualidade -= 0.08;
     url = canvas.toDataURL('image/jpeg', qualidade);
   }
   return url;
 }
 
-// A IA não precisa da foto em tamanho máximo: 1280 px já preserva o texto e
-// reduz muito o tempo de leitura (menos tokens de imagem).
-async function reduzirParaIA(imagem, maiorLado = 1280) {
+async function reduzirParaIA(imagem, maiorLado = 1800) {
   try {
     const blob = await (await fetch(imagem)).blob();
     const bitmap = await carregarBitmap(blob);
