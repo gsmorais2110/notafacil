@@ -597,7 +597,7 @@ function conferirLeitura(nota, bruto) {
       alertas.push(`Confira o valor total: a soma dos itens é ${reais(soma)}${desconto ? ` menos desconto de ${reais(desconto)}` : ''} e o total lido foi ${reais(nota.valor_total)}.`);
     }
     const divergentes = itens.filter((i) => i.quantidade > 0 && i.valor_unitario > 0 &&
-      Math.abs(i.quantidade * i.valor_unitario - i.valor_total) > Math.max(0.05, i.quantidade * 0.01)).length;
+      Math.abs(i.quantidade * i.valor_unitario - i.valor_total) > Math.max(0.1, (Number(i.valor_total) || 0) * 0.01)).length;
     if (divergentes) alertas.push(`Confira ${divergentes} ${divergentes === 1 ? 'item' : 'itens'}: quantidade × valor unitário não bate com o total do item.`);
   }
   const cnpj = String(nota.emitente_cnpj || '').replace(/\D/g, '');
