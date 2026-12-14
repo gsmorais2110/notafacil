@@ -5,8 +5,8 @@ export const PRESETS = {
   google: {
     nome: 'Google Gemini',
     base_url: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    model: 'gemini-3.8-flash',
-    dica: 'Tem plano gratuito. Crie uma chave no Google AI Studio.',
+    model: 'gemini-3.5-flash-lite',
+    dica: 'Tem plano gratuito e lê bem português. Crie uma chave no Google AI Studio.',
   },
   openai: {
     nome: 'OpenAI',
@@ -57,6 +57,7 @@ Regras:
 - Datas convertidas no formato AAAA-MM-DD.
 - Valores monetários em reais, como número decimal (ex.: 12.34), sem "R$" e sem separador de milhar.
 - Extraia todos os produtos/serviços visíveis, com descrição, quantidade, unidade, valor unitário e valor total.
+- TRANSCRIÇÃO LITERAL EM PORTUGUÊS: copie nomes e descrições exatamente como impressos, com acentos (AÇÚCAR, CAFÉ, FEIJÃO, PÃO, MAÇÃ), cedilha, maiúsculas e abreviações fiscais (CONG, C/, KG, UN, PCT, CX). Não traduza, não corrija, não expanda abreviação e não remova acento. Se um caractere estiver duvidoso, mantenha a leitura mais provável e liste em "alertas".
 - Capture ICMS, IPI, PIS, COFINS, ISS e o total de tributos quando aparecerem. Se houver "valor aproximado dos tributos", use esse valor em total.
 - Classifique em uma categoria quando for evidente: Mercadorias, Alimentação, Bebidas, Limpeza, Embalagens, Insumos, Equipamentos, Serviços, Transporte, Outros. Caso contrário, null.
 - Em "alertas", liste em português SOMENTE campos ilegíveis ou duvidosos (nunca o tipo do documento nem observações gerais). Se estiver tudo certo, omita "alertas".
@@ -149,15 +150,18 @@ function configAmbiente() {
 }
 
 // Modelos Gemini 2.5 foram aposentados: desde 2026-12-01 projetos novos
-// não acessam gemini-2.5-flash/pro (403 PERMISSION_DENIED). Config salva
-// com o modelo antigo é normalizada na leitura pro sucessor atual, sem
-// apagar a chave nem exigir reeditar nos Ajustes.
+// não acessam gemini-2.5-flash/pro (403 PERMISSION_DENIED). O
+// gemini-3.8-flash também migra: medido em 2026-12-14, ele "pensa" por
+// 47-89 s e trunca cupom longo; o gemini-3.5-flash-lite leu o mesmo
+// cupom em ~4,5 s com 18/18 descrições exatas, inclusive degradado.
+// Config salva com modelo antigo é normalizada na leitura, sem apagar a
+// chave nem exigir reeditar nos Ajustes.
 export function normalizarModeloLegado(cfg) {
   if (!cfg) return cfg;
   const base = String(cfg.base_url || '');
   const model = String(cfg.model || '').trim();
   if (/generativelanguage\.googleapis\.com/i.test(base) &&
-      /^gemini-2\.5-(flash|pro)$/i.test(model)) {
+      /^gemini-(2\.5-(flash|pro)|3\.8-flash)$/i.test(model)) {
     return { ...cfg, model: PRESETS.google.model };
   }
   if (/openrouter\.ai/i.test(base) &&
@@ -167,16 +171,31 @@ export function normalizarModeloLegado(cfg) {
   return cfg;
 }
 
+// Chave do Google (AIza... ou AQ....) salva com base de outro provedor
+// (ex.: colada nos Ajustes com o preset NVIDIA ativo) nunca autentica lá:
+// 401 com cara de chave inválida. Corrige base/modelo/provedor na leitura,
+// mantendo a chave salva intacta.
+export function corrigirProvedorDaChave(cfg) {
+  if (!cfg) return cfg;
+  const chave = String(cfg.api_key || '').trim();
+  const base = String(cfg.base_url || '');
+  const chaveGoogle = /^(AIza|AQ\.)/.test(chave);
+  if (chaveGoogle && base && !/generativelanguage\.googleapis\.com/i.test(base)) {
+    return { ...cfg, base_url: PRESETS.google.base_url, model: PRESETS.google.model, provider: 'google' };
+  }
+  return cfg;
+}
+
 export async function configIA(db) {
   const cfg = await lerConfig(db);
   const ambienteBruto = configAmbiente();
   const ambiente = ambienteBruto ? normalizarModeloLegado(ambienteBruto) : null;
-  const principal = normalizarModeloLegado({
+  const principal = corrigirProvedorDaChave(normalizarModeloLegado({
     base_url: (cfg.ai_base_url || '').trim(),
     model: (cfg.ai_model || '').trim(),
     api_key: (cfg.ai_api_key || '').trim(),
     provider: (cfg.ai_provider || '').trim(),
-  });
+  }));
 
   // Sem config no banco, o ambiente é o principal. Com config no banco, o
   // ambiente (se diferente) fica como reserva automático.
@@ -221,6 +240,13 @@ export function ehLocal(baseUrl) {
   );
 }
 
+function ehGoogle(cfg) {
+  return (
+    cfg.provider === 'google' ||
+    /generativelanguage\.googleapis\.com/i.test(String(cfg.base_url || ''))
+  );
+}
+
 function ehNvidia(cfg) {
   const base = String(cfg.base_url || '');
   return (
@@ -249,6 +275,13 @@ function ajustesVelocidade(cfg) {
   if ((cfg.provider === 'groq' || /api\.groq\.com/i.test(String(cfg.base_url || ''))) &&
       /qwen/i.test(String(cfg.model || ''))) {
     extra.reasoning_effort = 'none';
+  }
+
+  // Gemini Flash pensa antes de responder: reasoning_effort low medido
+  // em 2026-12-14 (flash-lite 4,5 s e 18/18; sem ajuste, 75-89 s e JSON
+  // truncado). 'none' é recusado pelo flash-lite (400).
+  if (cfg.provider === 'google' || /generativelanguage\.googleapis\.com/i.test(String(cfg.base_url || ''))) {
+    extra.reasoning_effort = 'low';
   }
 
   // Mantém o modelo carregado entre leituras no Ollama local.
@@ -665,7 +698,7 @@ async function extrairNotaUm(cfg, dataUrl, permitirRetry = true) {
   const corpo = {
     model: cfg.model,
     temperature: 0,
-    max_tokens: 1600,
+    max_tokens: ehGoogle(cfg) ? 4096 : 1600,
     ...ajustesVelocidade(cfg),
     messages: [
       { role: 'system', content: PROMPT_SISTEMA },
