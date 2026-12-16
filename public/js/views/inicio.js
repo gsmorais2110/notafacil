@@ -1,4 +1,4 @@
-import { api, aiConfigurada, esc, fmtMesCurto, fmtMesLongo, fmtMoeda, icon } from '../comum.js';
+import { api, aiConfigurada, esc, fmtData, fmtMesCurto, fmtMesLongo, fmtMoeda, icon } from '../comum.js';
 import { estado } from '../estado.js';
 import { linhaNota, vazioNotas } from '../componentes.js';
 
@@ -191,6 +191,189 @@ function montarContasPagar(contas) {
     </section>`;
 }
 
+
+// ---- Gráficos: heatmap de lançamentos + ranking de fornecedores ----
+// Dados reais de /api/estatisticas (stats.graficos), rotulados por empresa.
+// Sem biblioteca: calendário e barras em HTML/CSS, leves para o homeserver.
+const graf = { grupo: 0, metrica: 'qtd', mes: '', dia: '', fornModo: 'total' };
+
+function opcoesGrupos(stats) {
+  const g = stats.graficos || {};
+  const grupos = Array.isArray(g.grupos) ? g.grupos : [];
+  return g.todas ? [g.todas, ...grupos] : grupos;
+}
+
+function fmtCompacto(valor) {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1,
+  }).format(Number(valor) || 0);
+}
+
+function fmtCnpjCurto(cnpj) {
+  const d = String(cnpj || '').replace(/\D/g, '');
+  if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  return '';
+}
+
+function somarMes(chave, delta) {
+  const [ano, mes] = chave.split('-').map(Number);
+  const d = new Date(ano, mes - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function montarHeatmap(stats, grupo) {
+  const periodo = stats.graficos?.periodo_dias || {};
+  const minMes = String(periodo.de || '').slice(0, 7);
+  const maxMes = String(periodo.ate || '').slice(0, 7) || stats.mesAtual;
+  if (!graf.mes || graf.mes < minMes || graf.mes > maxMes) graf.mes = maxMes;
+
+  const porDia = new Map((grupo.dias || []).map((d) => [d.dia, d]));
+  const [ano, mes] = graf.mes.split('-').map(Number);
+  const diasNoMes = new Date(ano, mes, 0).getDate();
+  const vazios = (new Date(ano, mes - 1, 1).getDay() + 6) % 7; // semana começa na segunda
+  const valorDe = (d) => (graf.metrica === 'total' ? Number(d?.total) || 0 : Number(d?.qtd) || 0);
+  const doMes = (grupo.dias || []).filter((d) => d.dia.startsWith(graf.mes));
+  const maior = Math.max(0, ...doMes.map(valorDe));
+  const nivel = (v) => (v <= 0 || maior <= 0 ? 0 : Math.max(1, Math.ceil((v / maior) * 4)));
+  const qtdMes = doMes.reduce((s, d) => s + d.qtd, 0);
+  const totalMes = doMes.reduce((s, d) => s + d.total, 0);
+
+  let celulas = '<span class="heat-vazio" aria-hidden="true"></span>'.repeat(vazios);
+  for (let dia = 1; dia <= diasNoMes; dia += 1) {
+    const iso = `${graf.mes}-${String(dia).padStart(2, '0')}`;
+    const dado = porDia.get(iso);
+    const qtd = dado?.qtd || 0;
+    const futuro = periodo.ate && iso > periodo.ate;
+    const rotulo = futuro
+      ? `${fmtData(iso, { longo: true })}: ainda não chegou`
+      : qtd
+        ? `${fmtData(iso, { longo: true })}: ${qtd} ${qtd === 1 ? 'nota lançada' : 'notas lançadas'}, ${fmtMoeda(dado.total)}`
+        : `${fmtData(iso, { longo: true })}: nenhuma nota lançada`;
+    const sub = qtd
+      ? graf.metrica === 'total' ? fmtCompacto(dado.total) : `${qtd} ${qtd === 1 ? 'nota' : 'notas'}`
+      : '';
+    celulas += `
+      <button type="button" class="heat-dia nivel-${nivel(valorDe(dado))}${iso === periodo.ate ? ' hoje' : ''}${iso === graf.dia ? ' selecionado' : ''}"
+        data-heat-dia="${iso}" ${futuro ? 'disabled' : ''} aria-label="${esc(rotulo)}" aria-pressed="${iso === graf.dia}">
+        <span class="heat-num">${dia}</span>
+        ${sub ? `<span class="heat-sub">${esc(sub)}</span>` : ''}
+      </button>`;
+  }
+
+  const sel = graf.dia && graf.dia.startsWith(graf.mes) ? porDia.get(graf.dia) : null;
+  const detalhe = graf.dia && graf.dia.startsWith(graf.mes)
+    ? sel
+      ? `<strong>${esc(fmtData(graf.dia, { longo: true }))}</strong> — ${sel.qtd} ${sel.qtd === 1 ? 'nota lançada' : 'notas lançadas'} · ${fmtMoeda(sel.total)}`
+      : `<strong>${esc(fmtData(graf.dia, { longo: true }))}</strong> — nenhuma nota lançada neste dia.`
+    : qtdMes
+      ? `${qtdMes} ${qtdMes === 1 ? 'nota lançada' : 'notas lançadas'} em ${doMes.length} ${doMes.length === 1 ? 'dia' : 'dias'} · ${fmtMoeda(totalMes)}. Toque num dia para ver o detalhe.`
+      : `Nenhuma nota lançada em ${esc(fmtMesLongo(graf.mes))} para ${esc(grupo.nome)}.`;
+
+  return `
+    <section class="card">
+      <div class="card-cabecalho">
+        <div>
+          <h2>Notas lançadas por dia</h2>
+          <p>${esc(grupo.nome)} · pela data de lançamento no sistema</p>
+        </div>
+        <div class="graf-toggle" role="group" aria-label="Metrica do calendário">
+          <button type="button" data-heat-metrica="qtd" aria-pressed="${graf.metrica === 'qtd'}">Quantidade</button>
+          <button type="button" data-heat-metrica="total" aria-pressed="${graf.metrica === 'total'}">Valor</button>
+        </div>
+      </div>
+      <div class="heat-nav">
+        <button type="button" class="heat-seta" data-heat-mes="-1" ${graf.mes <= minMes ? 'disabled' : ''} aria-label="Mês anterior">‹</button>
+        <strong>${esc(fmtMesLongo(graf.mes))}</strong>
+        <button type="button" class="heat-seta" data-heat-mes="1" ${graf.mes >= maxMes ? 'disabled' : ''} aria-label="Mês seguinte">›</button>
+      </div>
+      <div class="heat-semana" aria-hidden="true"><span>seg</span><span>ter</span><span>qua</span><span>qui</span><span>sex</span><span>sab</span><span>dom</span></div>
+      <div class="heat-grade">${celulas}</div>
+      <div class="heat-rodape">
+        <span class="heat-legenda" aria-hidden="true">menos <i class="nivel-0"></i><i class="nivel-1"></i><i class="nivel-2"></i><i class="nivel-3"></i><i class="nivel-4"></i> mais</span>
+        <p class="heat-detalhe" aria-live="polite">${detalhe}</p>
+      </div>
+    </section>`;
+}
+
+function montarFornecedores(stats, grupo) {
+  const de = stats.graficos?.periodo_fornecedores?.de || '';
+  const periodoTxt = de ? `últimos 6 meses, desde ${fmtData(de)}` : 'últimos 6 meses';
+  const ordenados = [...(grupo.fornecedores || [])]
+    .sort((a, b) => (graf.fornModo === 'qtd' ? b.qtd - a.qtd || b.total - a.total : b.total - a.total || b.qtd - a.qtd))
+    .slice(0, 8);
+  const maior = Math.max(1, ...ordenados.map((f) => (graf.fornModo === 'qtd' ? f.qtd : f.total)));
+  const basePct = graf.fornModo === 'qtd' ? grupo.periodo_qtd : grupo.periodo_total;
+
+  const itens = ordenados.length
+    ? ordenados.map((f, i) => {
+        const valor = graf.fornModo === 'qtd' ? f.qtd : f.total;
+        const largura = valor > 0 ? Math.max(3, Math.round((valor / maior) * 100)) : 0;
+        const pct = basePct > 0 ? (valor / basePct) * 100 : 0;
+        const pctTxt = `${pct.toLocaleString('pt-BR', { maximumFractionDigits: pct < 10 ? 1 : 0 })}% do período`;
+        const cnpj = fmtCnpjCurto(f.cnpj);
+        return `
+          <li class="forn-item" title="${esc(f.nome)}${cnpj ? ` · CNPJ ${esc(cnpj)}` : ''}: ${f.qtd} ${f.qtd === 1 ? 'nota' : 'notas'} · ${fmtMoeda(f.total)}">
+            <span class="forn-rank" aria-hidden="true">${i + 1}</span>
+            <span class="forn-nome">${esc(f.nome)}<small>${f.qtd} ${f.qtd === 1 ? 'nota' : 'notas'} · ${esc(pctTxt)}</small></span>
+            <strong class="forn-valor">${fmtMoeda(f.total)}</strong>
+            <span class="forn-barra" aria-hidden="true"><span style="width:${largura}%"></span></span>
+          </li>`;
+      }).join('')
+    : `<p class="texto-fraco graf-vazio">Nenhum fornecedor com nota nos ${esc(periodoTxt)} para ${esc(grupo.nome)}. O ranking aparece depois que você registrar notas.</p>`;
+
+  return `
+    <section class="card">
+      <div class="card-cabecalho">
+        <div>
+          <h2>Ranking de fornecedores</h2>
+          <p>${esc(grupo.nome)} · ${esc(periodoTxt)}${grupo.periodo_qtd ? ` · ${grupo.periodo_qtd} ${grupo.periodo_qtd === 1 ? 'nota' : 'notas'} · ${fmtMoeda(grupo.periodo_total)}` : ''}</p>
+        </div>
+        <div class="graf-toggle" role="group" aria-label="Ordenar fornecedores">
+          <button type="button" data-forn-modo="total" aria-pressed="${graf.fornModo === 'total'}">Por valor</button>
+          <button type="button" data-forn-modo="qtd" aria-pressed="${graf.fornModo === 'qtd'}">Por notas</button>
+        </div>
+      </div>
+      ${ordenados.length ? `<ol class="forn-lista">${itens}</ol>` : itens}
+    </section>`;
+}
+
+function montarGraficos(stats) {
+  const opcoes = opcoesGrupos(stats);
+  if (!opcoes.length) return '';
+  if (graf.grupo >= opcoes.length) graf.grupo = 0;
+  const grupo = opcoes[graf.grupo];
+  const seletor = opcoes.length > 1
+    ? `<div class="graf-empresas">
+         <span id="graf-empresa-rotulo">Empresa</span>
+         <div class="graf-toggle graf-toggle-empresa" role="group" aria-labelledby="graf-empresa-rotulo">
+           ${opcoes.map((g, i) => `<button type="button" data-graf-grupo="${i}" aria-pressed="${i === graf.grupo}">${esc(g.nome)}</button>`).join('')}
+         </div>
+       </div>`
+    : '';
+  return `${seletor}<div class="grade-graficos">${montarHeatmap(stats, grupo)}${montarFornecedores(stats, grupo)}</div>`;
+}
+
+function ligarGraficos(main, stats) {
+  const alvo = main.querySelector('[data-graficos]');
+  if (!alvo) return;
+  const repintar = (focoSeletor) => {
+    alvo.innerHTML = montarGraficos(stats);
+    ligarGraficos(main, stats);
+    if (focoSeletor) alvo.querySelector(focoSeletor)?.focus({ preventScroll: true });
+  };
+  alvo.querySelectorAll('[data-graf-grupo]').forEach((b) =>
+    b.addEventListener('click', () => { graf.grupo = Number(b.dataset.grafGrupo); graf.dia = ''; repintar(`[data-graf-grupo="${graf.grupo}"]`); }));
+  alvo.querySelectorAll('[data-heat-metrica]').forEach((b) =>
+    b.addEventListener('click', () => { graf.metrica = b.dataset.heatMetrica; repintar(`[data-heat-metrica="${graf.metrica}"]`); }));
+  alvo.querySelectorAll('[data-forn-modo]').forEach((b) =>
+    b.addEventListener('click', () => { graf.fornModo = b.dataset.fornModo; repintar(`[data-forn-modo="${graf.fornModo}"]`); }));
+  alvo.querySelectorAll('[data-heat-mes]').forEach((b) =>
+    b.addEventListener('click', () => { graf.mes = somarMes(graf.mes, Number(b.dataset.heatMes)); graf.dia = ''; repintar(`[data-heat-mes="${b.dataset.heatMes}"]`); }));
+  alvo.querySelectorAll('[data-heat-dia]').forEach((b) =>
+    b.addEventListener('click', () => { graf.dia = graf.dia === b.dataset.heatDia ? '' : b.dataset.heatDia; repintar(`[data-heat-dia="${b.dataset.heatDia}"]`); }));
+}
+
 export async function renderInicio(main) {
   const [stats, lista, contasPagar] = await Promise.all([
     api('/api/estatisticas'),
@@ -212,6 +395,7 @@ export async function renderInicio(main) {
         ${montarGrafico(stats)}
         ${montarCategorias(stats)}
       </div>
+      <div data-graficos>${montarGraficos(stats)}</div>
       <section class="card mt-16">
         <div class="card-cabecalho">
           <div>
@@ -223,6 +407,8 @@ export async function renderInicio(main) {
         ${recentes}
       </section>
     </div>`;
+
+  ligarGraficos(main, stats);
 
   // ---- contas a pagar: pago + agendar ----
   const repintar = () => renderInicio(main);

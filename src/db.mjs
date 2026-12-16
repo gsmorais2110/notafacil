@@ -548,8 +548,27 @@ function chaveMes(data) {
   return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, '0')}`;
 }
 
+// Data (AAAA-MM-DD) de um instante no fuso America/Sao_Paulo.
+function dataBrasilISO(data) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(data);
+}
+
+function somarDiasISO(iso, dias) {
+  const [ano, mes, dia] = iso.split('-').map(Number);
+  const d = new Date(Date.UTC(ano, mes - 1, dia + dias));
+  return d.toISOString().slice(0, 10);
+}
+
 export async function estatisticas(db, referencia = new Date(), empresaId = null) {
   const mesAtual = chaveMes(referencia);
+  // Heatmap: notas lancadas (criado_em) nos ultimos 84 dias, dia no fuso BR.
+  const ateDias = dataBrasilISO(referencia);
+  const deDias = somarDiasISO(ateDias, -83);
 
   const meses = [];
   for (let i = 5; i >= 0; i -= 1) {
@@ -562,6 +581,10 @@ export async function estatisticas(db, referencia = new Date(), empresaId = null
   const params = [`${mesAtual}%`, inicio];
   if (temEscopo) params.push(empresaId);
   const filtroEmpresa = temEscopo ? ' WHERE empresa_id = $3' : '';
+  params.push(deDias, ateDias);
+  const pDeDias = `$${params.length - 1}`;
+  const pAteDias = `$${params.length}`;
+  const filtroEmpresas = temEscopo ? ' WHERE id = $3' : '';
 
   // Uma unica ida ao banco para todos os numeros da tela inicial.
   const agregado = await db.consultar(
@@ -592,7 +615,40 @@ export async function estatisticas(db, referencia = new Date(), empresaId = null
                  ORDER BY 3 DESC
                  LIMIT 6) c) AS categorias,
        (SELECT COALESCE(json_agg(to_jsonb(x)), '[]'::json)
-          FROM (SELECT * FROM base ORDER BY criado_em DESC, id DESC LIMIT 5) x) AS recentes`,
+          FROM (SELECT * FROM base ORDER BY criado_em DESC, id DESC LIMIT 5) x) AS recentes,
+       (SELECT COALESCE(json_agg(json_build_object('id', id, 'nome', nome) ORDER BY nome), '[]'::json)
+          FROM notafacil_empresas${filtroEmpresas}) AS empresas,
+       (SELECT COALESCE(json_agg(json_build_object('empresa_id', empresa_id, 'dia', dia, 'qtd', qtd, 'total', total) ORDER BY dia), '[]'::json)
+          FROM (SELECT empresa_id, dia, COUNT(*) AS qtd, COALESCE(SUM(valor_total), 0) AS total
+                  FROM (SELECT empresa_id, valor_total,
+                               to_char((criado_em::timestamptz AT TIME ZONE 'America/Sao_Paulo'), 'YYYY-MM-DD') AS dia
+                          FROM base
+                         WHERE criado_em ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T') lancadas
+                 WHERE dia BETWEEN ${pDeDias} AND ${pAteDias}
+                 GROUP BY empresa_id, dia) d) AS por_dia,
+       (SELECT COALESCE(json_agg(json_build_object('empresa_id', empresa_id, 'chave', chave, 'nome', nome, 'cnpj', cnpj, 'qtd', qtd, 'total', total)), '[]'::json)
+          FROM (SELECT * FROM (
+                  SELECT empresa_id, chave, nome, cnpj, qtd, total,
+                         ROW_NUMBER() OVER (PARTITION BY empresa_id ORDER BY total DESC, qtd DESC) AS rank_valor,
+                         ROW_NUMBER() OVER (PARTITION BY empresa_id ORDER BY qtd DESC, total DESC) AS rank_qtd
+                    FROM (SELECT empresa_id,
+                                 COALESCE(NULLIF(regexp_replace(emitente_cnpj, '\\D', '', 'g'), ''),
+                                          NULLIF(lower(trim(emitente_nome)), ''),
+                                          'sem-emitente') AS chave,
+                                 COALESCE((array_agg(NULLIF(trim(emitente_nome), '') ORDER BY criado_em DESC))[1],
+                                          'Sem emitente identificado') AS nome,
+                                 COALESCE(MAX(NULLIF(regexp_replace(emitente_cnpj, '\\D', '', 'g'), '')), '') AS cnpj,
+                                 COUNT(*) AS qtd,
+                                 COALESCE(SUM(valor_total), 0) AS total
+                            FROM base
+                           WHERE data_emissao >= $2
+                           GROUP BY empresa_id, 2) agrupado) ranqueado
+                 WHERE rank_valor <= 8 OR rank_qtd <= 8) f) AS fornecedores,
+       (SELECT COALESCE(json_agg(json_build_object('empresa_id', empresa_id, 'qtd', qtd, 'total', total)), '[]'::json)
+          FROM (SELECT empresa_id, COUNT(*) AS qtd, COALESCE(SUM(valor_total), 0) AS total
+                  FROM base
+                 WHERE data_emissao >= $2
+                 GROUP BY empresa_id) tp) AS totais_periodo`,
     params
   );
 
@@ -634,6 +690,88 @@ export async function estatisticas(db, referencia = new Date(), empresaId = null
       total: numero(linha.total),
     })),
     recentes: await montarNotas(recentes, false),
+    graficos: montarGraficos(r, { deDias, ateDias, inicio, temEscopo }),
+  };
+}
+
+// Heatmap de lancamentos + ranking de fornecedores, sempre rotulados por
+// empresa: admin recebe um grupo por empresa (mais "sem empresa" se houver
+// nota antiga sem vinculo) e a visao "todas" montada a partir deles; login
+// de empresa recebe so o grupo dela.
+function montarGraficos(r, { deDias, ateDias, inicio, temEscopo }) {
+  const lista = (v) => (Array.isArray(v) ? v : []);
+  const porDia = lista(r.por_dia);
+  const fornecedores = lista(r.fornecedores);
+  const totais = lista(r.totais_periodo);
+
+  const grupo = (empresaId, nome) => {
+    const dias = porDia
+      .filter((d) => (d.empresa_id ?? null) === empresaId)
+      .map((d) => ({ dia: d.dia, qtd: numero(d.qtd), total: numero(d.total) }));
+    const forn = fornecedores
+      .filter((f) => (f.empresa_id ?? null) === empresaId)
+      .map((f) => ({
+        chave: f.chave,
+        nome: f.nome,
+        cnpj: f.cnpj || '',
+        qtd: numero(f.qtd),
+        total: numero(f.total),
+      }));
+    const tot = totais.find((t) => (t.empresa_id ?? null) === empresaId);
+    return {
+      empresa_id: empresaId,
+      nome,
+      dias,
+      fornecedores: forn,
+      periodo_qtd: numero(tot?.qtd),
+      periodo_total: numero(tot?.total),
+    };
+  };
+
+  const grupos = lista(r.empresas).map((e) => grupo(numero(e.id), e.nome || `Empresa ${e.id}`));
+  const temSemEmpresa =
+    porDia.some((d) => d.empresa_id == null) ||
+    fornecedores.some((f) => f.empresa_id == null) ||
+    totais.some((t) => t.empresa_id == null);
+  if (temSemEmpresa && !temEscopo) grupos.push(grupo(null, 'Sem empresa'));
+  if (!grupos.length) grupos.push(grupo(null, 'Sem empresa'));
+
+  // Visao de todas as empresas (rotulada como tal na tela), so para admin
+  // com mais de um grupo. Dias somam por data; fornecedores somam pela
+  // chave (CNPJ ou nome), a partir dos rankings de cada empresa.
+  let todas = null;
+  if (!temEscopo && grupos.length > 1) {
+    const mapaDias = new Map();
+    const mapaForn = new Map();
+    for (const g of grupos) {
+      for (const d of g.dias) {
+        const atual = mapaDias.get(d.dia) || { dia: d.dia, qtd: 0, total: 0 };
+        atual.qtd += d.qtd;
+        atual.total += d.total;
+        mapaDias.set(d.dia, atual);
+      }
+      for (const f of g.fornecedores) {
+        const atual = mapaForn.get(f.chave) || { ...f, qtd: 0, total: 0 };
+        atual.qtd += f.qtd;
+        atual.total += f.total;
+        mapaForn.set(f.chave, atual);
+      }
+    }
+    todas = {
+      empresa_id: 'todas',
+      nome: 'Todas as empresas',
+      dias: [...mapaDias.values()].sort((a, b) => a.dia.localeCompare(b.dia)),
+      fornecedores: [...mapaForn.values()],
+      periodo_qtd: grupos.reduce((s, g) => s + g.periodo_qtd, 0),
+      periodo_total: grupos.reduce((s, g) => s + g.periodo_total, 0),
+    };
+  }
+
+  return {
+    periodo_dias: { de: deDias, ate: ateDias },
+    periodo_fornecedores: { de: inicio },
+    todas,
+    grupos,
   };
 }
 
