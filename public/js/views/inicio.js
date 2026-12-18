@@ -1,6 +1,6 @@
-import { api, aiConfigurada, esc, fmtData, fmtMesCurto, fmtMesLongo, fmtMoeda, icon } from '../comum.js';
+import { animarTotais, api, aiConfigurada, esc, fmtData, fmtMesCurto, fmtMesLongo, fmtMoeda, icon } from '../comum.js';
 import { estado } from '../estado.js';
-import { linhaNota, vazioNotas } from '../componentes.js';
+import { ligarDeslizeNotas, linhaNota, vazioNotas } from '../componentes.js';
 
 function montarHero(stats) {
   const pendentes = stats.pendentes;
@@ -19,19 +19,19 @@ function montarHero(stats) {
         <p class="cupom-titulo">Resumo de ${esc(fmtMesLongo(stats.mesAtual))}</p>
         <div class="cupom-linha">
           <span>Notas registradas</span>
-          <strong>${stats.doMes.qtd}</strong>
+          <strong data-contador="${stats.doMes.qtd}" data-contador-formato="inteiro" data-contador-chave="inicio-qtd">${stats.doMes.qtd}</strong>
         </div>
         <div class="cupom-linha">
           <span>Tributos destacados</span>
-          <strong>${fmtMoeda(stats.doMes.tributos)}</strong>
+          <strong data-contador="${stats.doMes.tributos}" data-contador-chave="inicio-tributos">${fmtMoeda(stats.doMes.tributos)}</strong>
         </div>
         <div class="cupom-linha">
           <span>Para conferir</span>
-          <strong${pendentes ? ' class="pendente-valor"' : ''}>${pendentes}</strong>
+          <strong${pendentes ? ' class="pendente-valor"' : ''} data-contador="${pendentes}" data-contador-formato="inteiro" data-contador-chave="inicio-pendentes">${pendentes}</strong>
         </div>
         <div class="cupom-total">
           <span>Total do mês</span>
-          <strong>${fmtMoeda(stats.doMes.total)}</strong>
+          <strong data-contador="${stats.doMes.total}" data-contador-chave="inicio-total">${fmtMoeda(stats.doMes.total)}</strong>
         </div>
       </div>
     </section>`;
@@ -182,7 +182,7 @@ function montarContasPagar(contas) {
       <div class="card-cabecalho">
         <div>
           <h2>Contas a pagar</h2>
-          <p>Em aberto: <strong>${fmtMoeda(total)}</strong> · ${abertas.length} conta${abertas.length === 1 ? '' : 's'}</p>
+          <p>Em aberto: <strong data-contador="${total}" data-contador-chave="inicio-contas">${fmtMoeda(total)}</strong> · ${abertas.length} conta${abertas.length === 1 ? '' : 's'}</p>
         </div>
         <a class="btn btn-fantasma btn-pequeno" href="#/contas">Ver contas</a>
       </div>
@@ -374,7 +374,74 @@ function ligarGraficos(main, stats) {
     b.addEventListener('click', () => { graf.dia = graf.dia === b.dataset.heatDia ? '' : b.dataset.heatDia; repintar(`[data-heat-dia="${b.dataset.heatDia}"]`); }));
 }
 
+// Esqueleto no formato da tela enquanto os dados chegam: resumo, gráficos
+// (heatmap de dias + ranking de fornecedores) e notas recentes ocupam o
+// mesmo espaço do conteúdo final, sem pulo de layout.
+function esqueletoInicio() {
+  const celulas = '<span class="esqueleto heat-celula-esqueleto"></span>'.repeat(35);
+  const fornecedores = Array.from({ length: 5 }, (_, i) => `
+      <div class="forn-esqueleto-linha">
+        <span class="esqueleto" style="width:22px;height:22px;border-radius:999px"></span>
+        <span class="esqueleto" style="height:12px;width:${72 - i * 9}%"></span>
+        <span class="esqueleto" style="height:12px;width:64px;justify-self:end"></span>
+        <span class="esqueleto forn-esqueleto-barra" style="width:${88 - i * 14}%"></span>
+      </div>`).join('');
+  const recentes = Array.from({ length: 3 }, () => `
+      <div style="display:flex;gap:13px;align-items:center;padding:13px 8px;border-bottom:1px solid var(--linha)">
+        <span class="esqueleto" style="width:50px;height:50px;border-radius:9px;flex:none"></span>
+        <span style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
+          <span class="esqueleto" style="height:11px;width:45%"></span>
+          <span class="esqueleto" style="height:9px;width:28%"></span>
+        </span>
+        <span class="esqueleto" style="height:12px;width:72px;flex:none"></span>
+      </div>`).join('');
+
+  return `
+    <div class="pagina" role="status" aria-label="Carregando a tela inicial">
+      <div aria-hidden="true">
+        <section class="hero">
+          <div>
+            <span class="esqueleto" style="height:30px;width:min(340px,85%);margin-bottom:12px"></span>
+            <span class="esqueleto" style="height:14px;width:min(420px,95%);margin-bottom:8px"></span>
+            <span class="esqueleto" style="height:14px;width:min(360px,80%)"></span>
+            <div class="hero-acoes">
+              <span class="esqueleto" style="height:44px;width:150px;border-radius:12px"></span>
+              <span class="esqueleto" style="height:44px;width:130px;border-radius:12px"></span>
+            </div>
+          </div>
+          <div class="cupom">
+            <span class="esqueleto" style="height:14px;width:55%;margin-bottom:16px"></span>
+            <span class="esqueleto" style="height:14px;width:100%;margin-bottom:14px"></span>
+            <span class="esqueleto" style="height:14px;width:100%;margin-bottom:14px"></span>
+            <span class="esqueleto" style="height:22px;width:70%"></span>
+          </div>
+        </section>
+        <div class="grade-graficos">
+          <section class="card">
+            <span class="esqueleto" style="height:18px;width:55%;margin-bottom:8px"></span>
+            <span class="esqueleto" style="height:12px;width:75%;margin-bottom:18px"></span>
+            <div class="heat-grade">${celulas}</div>
+            <span class="esqueleto" style="height:12px;width:65%;margin-top:16px"></span>
+          </section>
+          <section class="card">
+            <span class="esqueleto" style="height:18px;width:60%;margin-bottom:8px"></span>
+            <span class="esqueleto" style="height:12px;width:80%;margin-bottom:18px"></span>
+            ${fornecedores}
+          </section>
+        </div>
+        <section class="card mt-16">
+          <span class="esqueleto" style="height:18px;width:40%;margin-bottom:10px"></span>
+          ${recentes}
+        </section>
+      </div>
+    </div>`;
+}
+
 export async function renderInicio(main) {
+  // Esqueleto só na primeira pintura; ao repintar (ex.: marcar conta como
+  // paga) o conteúdo atual fica até os dados novos chegarem, sem piscar.
+  if (!main.querySelector('[data-inicio]')) main.innerHTML = esqueletoInicio();
+
   const [stats, lista, contasPagar] = await Promise.all([
     api('/api/estatisticas'),
     api('/api/notas?limite=5'),
@@ -382,12 +449,16 @@ export async function renderInicio(main) {
   ]);
   const contasAbertas = (contasPagar && contasPagar.contas) || [];
 
+  // Saiu da tela inicial enquanto carregava: não sobrescreve a outra tela.
+  const rota = location.hash.replace(/^#\/?/, '').split('/')[0];
+  if (rota && rota !== 'inicio') return;
+
   const recentes = lista.notas.length
     ? `<div class="lista-notas">${lista.notas.map(linhaNota).join('')}</div>`
     : vazioNotas();
 
   main.innerHTML = `
-    <div class="pagina">
+    <div class="pagina" data-inicio>
       ${montarHero(stats)}
       ${montarAvisoIA()}
       ${montarContasPagar(contasAbertas)}
@@ -409,6 +480,8 @@ export async function renderInicio(main) {
     </div>`;
 
   ligarGraficos(main, stats);
+  animarTotais(main);
+  ligarDeslizeNotas(main, () => renderInicio(main));
 
   // ---- contas a pagar: pago + agendar ----
   const repintar = () => renderInicio(main);

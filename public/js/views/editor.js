@@ -6,10 +6,12 @@ import {
   fmtData,
   hojeISO,
   icon,
+  movimentoReduzido,
   toast,
 } from '../comum.js';
 import { estado } from '../estado.js';
 import { consumirFotoPendente } from '../foto-pendente.js';
+import { ehPdf, fmtTamanho, prepararPdf } from '../pdf.js';
 import {
   atualizarTotaisItens,
   coletarFormulario,
@@ -71,8 +73,8 @@ function iniciarStatus() {
           ? `${textos[indice]} (${segundos}s — a IA está demorando, pode cancelar e tentar de novo)`
           : `${textos[indice]} (${segundos}s)`;
     }
-    const barra = document.querySelector('[data-progresso-analise]');
-    if (barra) barra.style.width = `${Math.min(92, 12 + segundos * 7)}%`;
+    // Sem porcentagem inventada: a barra do botão e a da foto são
+    // indeterminadas (faixa deslizando); o tempo decorrido acima é real.
   }, 500);
 }
 
@@ -213,19 +215,20 @@ function paginaUpload() {
       <div class="cabecalho-pagina">
         <div>
           <h1>Nova nota</h1>
-          <p class="subtitulo">Primeiro, a foto. Depois você confere os dados.</p>
+          <p class="subtitulo">Primeiro, a foto ou o PDF. Depois você confere os dados.</p>
         </div>
       </div>
 
       <div class="upload-card" data-dropzone>
         <span class="upload-icone">${icon('camera', 31)}</span>
         <h2>Fotografe ou envie a nota</h2>
-        <p>Enquadre o cupom inteiro, com o valor total e os tributos visíveis. A foto fica guardada junto com os dados.</p>
+        <p>Enquadre o cupom inteiro, com o valor total e os tributos visíveis. A foto ou o PDF fica guardado junto com os dados.</p>
         <div class="upload-acoes">
           <label class="btn btn-primario btn-anexar" data-camera><input class="input-arquivo" type="file" accept="image/*" capture="environment" data-input-camera aria-label="Tirar foto" />${icon('camera', 19)} Tirar foto</label>
           <label class="btn btn-secundario btn-anexar" data-galeria><input class="input-arquivo" type="file" accept="image/*" data-input-galeria aria-label="Escolher imagem" />${icon('imagem', 19)} Escolher imagem</label>
+          <label class="btn btn-secundario btn-anexar" data-pdf><input class="input-arquivo" type="file" accept="application/pdf,.pdf" data-input-pdf aria-label="Enviar PDF" />${icon('documento', 19)} Enviar PDF</label>
         </div>
-        <p class="upload-dica"><a href="#/escanear">Escanear com a câmera</a> · JPG, PNG ou WebP. A imagem é otimizada antes de salvar. Você também pode arrastar o arquivo para cá.</p>
+        <p class="upload-dica"><a href="#/escanear">Escanear com a câmera</a> · JPG, PNG, WebP ou PDF (até 15 MB). A imagem é otimizada antes de salvar. Você também pode arrastar o arquivo para cá.</p>
       </div>
     </div>`;
 }
@@ -241,13 +244,13 @@ function paginaEditor() {
         <div class="linha-varredura"></div>
         <span class="spinner pequeno" aria-hidden="true"></span>
         <p data-status-analise>${esc(statusAtual())}</p>
-        <div class="analise-progresso" aria-hidden="true"><span data-progresso-analise></span></div>
+        <div class="analise-progresso" aria-hidden="true"><span class="progresso-faixa"></span></div>
         <button class="btn btn-fantasma btn-pequeno" type="button" data-cancelar-analise>Cancelar análise</button>
       </div>`
     : '';
 
   const avisoErro = editor.erroIA
-    ? `<div class="aviso aviso-erro">${icon('alerta', 19)}<div><strong>A IA não conseguiu ler esta foto.</strong><br />${esc(editor.erroIA)} Preencha os campos manualmente ou tente outra foto.</div></div>`
+    ? `<div class="aviso aviso-erro">${icon('alerta', 19)}<div><strong>A IA não conseguiu ler ${editor.pdf || editor.pdfExistente ? 'este PDF' : 'esta foto'}.</strong><br />${esc(editor.erroIA)} Preencha os campos manualmente ou tente outro arquivo.</div></div>`
     : '';
 
   const avisoAlertas = nota.alertas?.length
@@ -276,34 +279,60 @@ function paginaEditor() {
       <div class="editor-layout">
         <section class="card foto-painel">
           <div class="foto-moldura">
-            <img src="${esc(editor.fotoUrl)}" alt="Foto da nota" data-ampliar />
+            <img src="${esc(editor.fotoUrl)}" alt="${editor.pdf || editor.pdfExistente ? 'Primeira página do PDF da nota' : 'Foto da nota'}" data-ampliar />
             <button class="btn-ampliar" type="button" data-ampliar>${icon('busca', 15)} Ampliar</button>
             ${overlay}
           </div>
           <div class="foto-rodape">
             <span class="selo-ia ${editor.analisado ? 'ok' : ''}">
               ${icon('brilho', 14)}
-              ${editor.analisado ? 'Preenchido pela IA' : 'Foto anexada'}
+              ${editor.analisado ? 'Preenchido pela IA' : editor.pdf || editor.pdfExistente ? 'PDF anexado' : 'Foto anexada'}
             </span>
-            ${editor.novaFoto ? '<span class="chip">Nova foto</span>' : ''}
+            ${editor.novaFoto ? `<span class="chip">${editor.pdf ? 'Novo PDF' : 'Nova foto'}</span>` : ''}
           </div>
           <div class="foto-acoes">
             ${
               pronta
-                ? `<button class="btn btn-primario" type="button" data-analisar ${editor.analisando ? 'disabled' : ''}>
-                    ${editor.analisando ? '<span class="spinner pequeno" aria-hidden="true"></span>' : icon('brilho', 18)}
-                    ${editor.analisando ? 'Analisando…' : editor.analisado ? 'Analisar novamente' : 'Analisar com IA'}
-                  </button>`
+                ? editor.analisando
+                  ? // Durante a leitura o botão vira a própria barra de
+                    // progresso (indeterminada: a IA não informa % real).
+                    // disabled + a trava em analisar() barram envio duplicado.
+                    `<button class="btn btn-primario btn-progresso" type="button" data-analisar disabled aria-busy="true" aria-label="Analisando a nota com IA">
+                      <span class="btn-progresso-trilha" aria-hidden="true"><span class="progresso-faixa"></span></span>
+                      <span class="btn-progresso-rotulo"><span class="spinner pequeno" aria-hidden="true"></span> Analisando…</span>
+                    </button>`
+                  : `<button class="btn btn-primario" type="button" data-analisar>
+                      ${icon('brilho', 18)}
+                      ${editor.analisado ? 'Analisar novamente' : 'Analisar com IA'}
+                    </button>`
                 : `<a class="btn btn-secundario" href="#/config">${icon('ajustes', 18)} Configurar leitura por IA</a>`
             }
-            <div class="linha" style="gap:8px">
+            ${
+              editor.pdf || editor.pdfExistente
+                ? `<p class="pdf-info">${icon('documento', 16)} <span><strong>${esc(editor.pdf?.nome || editor.pdfExistente.nome || 'nota.pdf')}</strong><br />${(editor.pdf?.paginas || editor.pdfExistente.paginas || 1)} página(s) · ${esc(fmtTamanho(editor.pdf?.tamanho || editor.pdfExistente.tamanho))}${editor.pdf ? (editor.pdf.texto ? ' · lido pelo texto do PDF' : ' · PDF escaneado, lido como imagem') : ''}</span></p>`
+                : ''
+            }
+            <div class="linha" style="gap:8px;flex-wrap:wrap">
               <label class="btn btn-secundario btn-pequeno btn-anexar" data-galeria><input class="input-arquivo" type="file" accept="image/*" data-input-galeria aria-label="Trocar foto" />${icon('imagem', 16)} Trocar foto</label>
+              <label class="btn btn-secundario btn-pequeno btn-anexar" data-pdf><input class="input-arquivo" type="file" accept="application/pdf,.pdf" data-input-pdf aria-label="Enviar PDF" />${icon('documento', 16)} ${editor.pdf || editor.pdfExistente ? 'Trocar PDF' : 'Enviar PDF'}</label>
               <button class="btn btn-fantasma btn-pequeno" type="button" data-ampliar>${icon('busca', 16)} Ampliar</button>
             </div>
             ${
+              editor.pdfExistente && !editor.pdf
+                ? `<div class="linha" style="gap:8px;flex-wrap:wrap">
+                    <a class="btn btn-fantasma btn-pequeno" href="${esc(editor.pdfExistente.url)}" target="_blank" rel="noopener">${icon('olho', 16)} Abrir PDF</a>
+                    <button class="btn btn-fantasma btn-pequeno" type="button" data-remover-pdf>${icon('lixeira', 16)} Remover PDF</button>
+                  </div>`
+                : editor.pdf
+                  ? `<div class="linha" style="gap:8px;flex-wrap:wrap">
+                      <button class="btn btn-fantasma btn-pequeno" type="button" data-remover-pdf>${icon('lixeira', 16)} Remover PDF</button>
+                    </div>`
+                  : ''
+            }
+            ${
               !pronta
                 ? '<p class="campo-dica">Sem IA, preencha os campos ao lado. A foto e os dados continuam sendo salvos normalmente.</p>'
-                : '<p class="campo-dica">Ao anexar, a foto é enviada ao provedor para leitura automática.</p>'
+                : '<p class="campo-dica">Ao anexar, a foto ou o PDF é enviado ao provedor para leitura automática.</p>'
             }
           </div>
         </section>
@@ -333,7 +362,7 @@ function pagina(main) {
 
   // Os inputs de arquivo vivem dentro dos labels-botão (ver paginaUpload/
   // paginaEditor): nada de input hidden acionado por clique programático.
-  main.querySelectorAll('[data-input-camera], [data-input-galeria]').forEach((input) => {
+  main.querySelectorAll('[data-input-camera], [data-input-galeria], [data-input-pdf]').forEach((input) => {
     input.addEventListener('change', async () => {
       const arquivo = input.files?.[0];
       input.value = '';
@@ -373,6 +402,30 @@ function ligar(main) {
   });
 
   main.querySelector('[data-analisar]')?.addEventListener('click', () => analisar(main));
+  main.querySelector('[data-remover-pdf]')?.addEventListener('click', () => {
+    if (editor.analisando) return;
+    if (editor.pdf) {
+      editor.pdf = null;
+      if (editor.pdfExistente) {
+        editor.fotoUrl = editor.fotoUrlExistente || editor.fotoUrl;
+        editor.fotoData = null;
+        editor.fotoIA = null;
+        editor.thumbData = null;
+        editor.novaFoto = false;
+      } else if (!editor.id) {
+        editor.fotoUrl = '';
+        editor.fotoData = null;
+        editor.thumbData = null;
+        editor.novaFoto = false;
+      }
+    } else if (editor.pdfExistente) {
+      editor.removerPdf = true;
+      editor.pdfExistente = null;
+    }
+    pagina(main);
+    ligar(main);
+    toast('PDF removido. Salve a nota para confirmar.', 'info');
+  });
   main.querySelector('[data-cancelar-analise]')?.addEventListener('click', () => {
     controleAnalise?.abort();
   });
@@ -394,14 +447,19 @@ async function usarArquivo(main, arquivo) {
     return;
   }
   try {
+    if (ehPdf(arquivo)) {
+      await usarPdf(main, arquivo);
+      return;
+    }
     if (!String(arquivo.type || '').startsWith('image/') && !/\.(jpe?g|png|webp|heic|heif)$/i.test(arquivo.name || '')) {
-      throw new Error('Escolha um arquivo de imagem.');
+      throw new Error('Escolha uma imagem ou um PDF.');
     }
     const { grande, ia, pequena } = await prepararImagem(arquivo);
     editor.fotoData = grande;
     editor.fotoIA = ia;
     editor.thumbData = pequena;
     editor.fotoUrl = grande;
+    editor.pdf = null;
     editor.novaFoto = true;
     editor.analisado = false;
     editor.erroIA = '';
@@ -420,7 +478,32 @@ async function usarArquivo(main, arquivo) {
       toast('Foto pronta. Preencha os campos e marque Dados conferidos para salvar.', 'ok');
     }
   } catch (erro) {
-    toast(erro.message || 'Não foi possível usar esta imagem.', 'erro');
+    toast(erro.message || 'Não foi possível usar este arquivo.', 'erro');
+  }
+}
+
+async function usarPdf(main, arquivo) {
+  const pdf = await prepararPdf(arquivo);
+  editor.pdf = pdf;
+  editor.removerPdf = false;
+  editor.fotoData = pdf.previa;
+  editor.fotoIA = null;
+  editor.thumbData = pdf.thumb;
+  editor.fotoUrl = pdf.previa;
+  editor.novaFoto = true;
+  editor.analisado = false;
+  editor.erroIA = '';
+  editor.conflito = null;
+  if (!editor.id) editor.nota = notaVazia();
+  pagina(main);
+  ligar(main);
+  if (window.innerWidth >= 881) {
+    main.querySelector('.editor-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  if (aiConfigurada(estado.config?.ai)) {
+    await analisar(main);
+  } else {
+    toast('PDF pronto. Preencha os campos e marque Dados conferidos para salvar.', 'ok');
   }
 }
 
@@ -439,16 +522,24 @@ async function analisar(main) {
   ligar(main);
 
   try {
-    let imagem = editor.fotoIA;
-    if (!imagem) {
-      const original = editor.fotoData || (await imagemParaDataUrl(editor.fotoUrl));
-      imagem = await reduzirParaIA(original);
+    let corpoAnalise;
+    if (editor.pdf?.texto) {
+      corpoAnalise = { texto_pdf: editor.pdf.texto };
+    } else if (editor.pdf?.imagensIA?.length) {
+      corpoAnalise = { imagens: editor.pdf.imagensIA };
+    } else {
+      let imagem = editor.fotoIA;
+      if (!imagem) {
+        const original = editor.fotoData || (await imagemParaDataUrl(editor.fotoUrl));
+        imagem = await reduzirParaIA(original);
+      }
+      corpoAnalise = { imagem };
     }
 
     controleAnalise = new AbortController();
     const resultado = await api('/api/ia/extrair', {
       method: 'POST',
-      body: JSON.stringify({ imagem }),
+      body: JSON.stringify(corpoAnalise),
       signal: controleAnalise.signal,
     });
 
@@ -506,7 +597,7 @@ async function salvar(main) {
   }
 
   if (!editor.id && !editor.fotoData) {
-    toast('Anexe a foto da nota antes de salvar.', 'erro');
+    toast('Anexe a foto ou o PDF da nota antes de salvar.', 'erro');
     return;
   }
   if (!dados.emitente_nome && !dados.valor_total && !dados.itens.length) {
@@ -520,6 +611,14 @@ async function salvar(main) {
   if (editor.fotoData) {
     corpo.foto = editor.fotoData;
     corpo.thumb = editor.thumbData || editor.fotoData;
+  }
+  if (editor.pdf) {
+    corpo.pdf = editor.pdf.dataUrl;
+    corpo.pdf_nome = editor.pdf.nome;
+    corpo.pdf_paginas = editor.pdf.paginas;
+    corpo.pdf_tamanho = editor.pdf.tamanho;
+  } else if (editor.removerPdf) {
+    corpo.remover_pdf = true;
   }
 
   editor.salvando = true;
@@ -537,9 +636,21 @@ async function salvar(main) {
     });
 
     const nota = resposta.nota;
-    toast(editor.id ? 'Nota atualizada.' : 'Nota salva com sucesso.', 'ok');
+    const editando = Boolean(editor.id);
+    toast(editando ? 'Nota atualizada.' : 'Nota salva com sucesso.', 'ok');
     editor = null;
     pararStatus();
+    // Certinho que se desenha no botão antes de abrir a nota salva.
+    // Em movimento reduzido (ou sem botão) navega direto, sem espera.
+    if (botao && !movimentoReduzido()) {
+      botao.innerHTML =
+        '<span class="check-desenhado" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span> ' +
+        (editando ? 'Atualizada' : 'Salva');
+      const rotaAoSalvar = location.hash;
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      // Se ele saiu da tela nesse meio-tempo, não puxa de volta.
+      if (location.hash !== rotaAoSalvar) return;
+    }
     location.hash = `#/nota/${nota.id}`;
   } catch (erro) {
     editor.salvando = false;
@@ -577,6 +688,12 @@ export async function renderEditor(main, id) {
         alertas: Array.isArray(nota.alertas) ? nota.alertas : [],
       },
       fotoUrl: nota.foto_url,
+      fotoUrlExistente: nota.foto_url,
+      pdf: null,
+      pdfExistente: nota.pdf_url
+        ? { url: nota.pdf_url, nome: nota.pdf_nome, paginas: nota.pdf_paginas, tamanho: nota.pdf_tamanho }
+        : null,
+      removerPdf: false,
       fotoData: null,
       fotoIA: null,
       thumbData: null,
@@ -593,6 +710,10 @@ export async function renderEditor(main, id) {
       id: null,
       nota: notaVazia(),
       fotoUrl: '',
+      fotoUrlExistente: '',
+      pdf: null,
+      pdfExistente: null,
+      removerPdf: false,
       fotoData: null,
       fotoIA: null,
       thumbData: null,

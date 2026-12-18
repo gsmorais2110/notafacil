@@ -1,6 +1,6 @@
 {
   "name": "notafacil",
-  "version": "2.0.7",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "Notas do comércio com leitura por IA, no Supabase.",
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "build": "node scripts/gerar-icones.mjs && vite build",
+    "build": "node scripts/gerar-icones.mjs && vite build && node scripts/copiar-pdf.mjs",
     "dev:web": "vite build --watch",
     "doctor": "astryx doctor --built public/assets",
     "migrar": "node src/migrar-sqlite.mjs",
@@ -24,6 +24,7 @@
     "@astryxdesign/theme-matcha": "0.7.19",
     "@stylexjs/stylex": "^0.19.2",
     "@vitejs/plugin-react": "^6.3.1",
+    "pdfjs-dist": "^4.10.38",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "vite": "^8.4.1"

@@ -4,3 +4,4 @@ public/assets/
 *.log
 .env
 public/icons/
+public/vendor/

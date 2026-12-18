@@ -1,4 +1,4 @@
-import { api, CATEGORIAS, esc, fmtData, fmtMesLongo, fmtMoeda, hojeISO, icon, TIPOS, toast } from '../comum.js';
+import { animarTotais, api, CATEGORIAS, esc, fmtData, fmtMesLongo, fmtMoeda, hojeISO, icon, TIPOS, toast } from '../comum.js';
 import { estado } from '../estado.js';
 
 const STATUS = [
@@ -409,11 +409,11 @@ export async function renderRelatorios(main) {
         </section>
 
         <section class="cards-stats rel-stats">
-          <div class="stat"><span class="stat-label">Notas</span><strong>${t.qtd || 0}</strong></div>
-          <div class="stat"><span class="stat-label">Total</span><strong>${fmtMoeda(t.total)}</strong></div>
-          <div class="stat"><span class="stat-label">Tributos</span><strong>${fmtMoeda(t.tributos)}</strong></div>
-          <div class="stat"><span class="stat-label">Média por nota</span><strong>${fmtMoeda(t.media)}</strong></div>
-          <div class="stat"><span class="stat-label">Para conferir</span><strong>${t.pendentes || 0}</strong></div>
+          <div class="stat"><span class="stat-label">Notas</span><strong data-contador="${t.qtd || 0}" data-contador-formato="inteiro" data-contador-chave="rel-qtd">${t.qtd || 0}</strong></div>
+          <div class="stat"><span class="stat-label">Total</span><strong data-contador="${t.total || 0}" data-contador-chave="rel-total">${fmtMoeda(t.total)}</strong></div>
+          <div class="stat"><span class="stat-label">Tributos</span><strong data-contador="${t.tributos || 0}" data-contador-chave="rel-tributos">${fmtMoeda(t.tributos)}</strong></div>
+          <div class="stat"><span class="stat-label">Média por nota</span><strong data-contador="${t.media || 0}" data-contador-chave="rel-media">${fmtMoeda(t.media)}</strong></div>
+          <div class="stat"><span class="stat-label">Para conferir</span><strong data-contador="${t.pendentes || 0}" data-contador-formato="inteiro" data-contador-chave="rel-pendentes">${t.pendentes || 0}</strong></div>
         </section>
 
         <div class="rel-graficos">
@@ -440,6 +440,7 @@ export async function renderRelatorios(main) {
     });
 
     ligarRelatorio();
+    animarTotais(main);
   };
 
   async function gerarRelatorio(botao) {

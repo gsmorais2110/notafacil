@@ -8,6 +8,7 @@ import {
   icon,
   toast,
 } from '../comum.js';
+import { fmtTamanho } from '../pdf.js';
 
 function dataHora(iso) {
   if (!iso) return '—';
@@ -168,9 +169,18 @@ export async function renderDetalhe(main, id) {
           ${
             foto
               ? `<div class="linha mt-12" style="justify-content:space-between">
-                  <button class="btn btn-fantasma btn-pequeno" type="button" data-ampliar-botao>${icon('busca', 15)} Ampliar foto</button>
-                  <a class="btn btn-fantasma btn-pequeno" href="${esc(foto)}" download>${icon('baixar', 15)} Baixar</a>
+                  <button class="btn btn-fantasma btn-pequeno" type="button" data-ampliar-botao>${icon('busca', 15)} Ampliar ${nota.pdf_url ? 'prévia' : 'foto'}</button>
+                  <a class="btn btn-fantasma btn-pequeno" href="${esc(foto)}" download>${icon('baixar', 15)} Baixar foto</a>
                 </div>`
+              : ''
+          }
+          ${
+            nota.pdf_url
+              ? `<p class="pdf-info mt-12">${icon('documento', 16)} <span><strong>${esc(nota.pdf_nome || 'nota.pdf')}</strong><br />${nota.pdf_paginas || 1} página(s) · ${esc(fmtTamanho(nota.pdf_tamanho))}</span></p>
+                 <div class="linha mt-12" style="gap:8px;flex-wrap:wrap">
+                   <a class="btn btn-secundario btn-pequeno" href="${esc(nota.pdf_url)}" target="_blank" rel="noopener">${icon('olho', 15)} Abrir PDF</a>
+                   <a class="btn btn-fantasma btn-pequeno" href="${esc(nota.pdf_url)}?baixar=1">${icon('baixar', 15)} Baixar PDF</a>
+                 </div>`
               : ''
           }
         </section>
@@ -255,7 +265,7 @@ export async function renderDetalhe(main, id) {
   main.querySelector('[data-excluir]')?.addEventListener('click', async () => {
     const confirmado = await confirmar({
       titulo: 'Excluir esta nota?',
-      texto: `A foto e os dados de "${nota.emitente_nome || 'sem emitente'}" serão apagados. Essa ação não pode ser desfeita.`,
+      texto: `A foto, o PDF e os dados de "${nota.emitente_nome || 'sem emitente'}" serão apagados. Essa ação não pode ser desfeita.`,
       confirmar: 'Excluir nota',
     });
     if (!confirmado) return;

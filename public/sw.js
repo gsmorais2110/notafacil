@@ -2,7 +2,7 @@
 // Regra de ouro: só arquivos estáticos entram em cache. API, fotos e
 // qualquer resposta com dados da empresa NUNCA são cacheadas — passam
 // direto para a rede, como se o service worker não existisse.
-const VERSAO = 'notafacil-v11';
+const VERSAO = 'notafacil-v14';
 const CACHE_ESTATICO = `${VERSAO}-estatico`;
 const CACHE_PAGINAS = `${VERSAO}-paginas`;
 
@@ -54,7 +54,7 @@ self.addEventListener('activate', (evento) => {
 
 function ehEstaticoComHash(caminho) {
   // Assets compilados têm hash no nome e ícones não mudam sem novo deploy.
-  return caminho.startsWith('/assets/') || caminho.startsWith('/icons/');
+  return caminho.startsWith('/assets/') || caminho.startsWith('/icons/') || caminho.startsWith('/vendor/');
 }
 
 function ehEstatico(caminho) {
@@ -100,7 +100,7 @@ self.addEventListener('fetch', (evento) => {
   if (url.origin !== self.location.origin) return;
 
   // Dados nunca entram em cache: API e fotos vão sempre à rede.
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/fotos/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/fotos/') || url.pathname.startsWith('/arquivos/')) return;
 
   if (ehEstaticoComHash(url.pathname)) {
     evento.respondWith(cacheFirst(requisicao));

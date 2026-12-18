@@ -352,7 +352,7 @@ async function renderEmpresasAdmin(main) {
         <td>${esc(e.cnpj || '')}</td>
         <td>${e.ativo ? 'Ativa' : '<strong style=\"color:#b42318\">Inativa</strong>'}</td>
         <td class="acoes-linha">
-          <button class="btn btn-fantasma" type="button" data-emp-toggle="${e.id}" data-ativo="${e.ativo}">${e.ativo ? 'Desativar' : 'Ativar'}</button>
+          <button class="interruptor" type="button" role="switch" aria-checked="${e.ativo ? 'true' : 'false'}" aria-label="Empresa ${esc(e.nome)} ativa" title="${e.ativo ? 'Desativar empresa' : 'Ativar empresa'}" data-emp-toggle="${e.id}" data-ativo="${e.ativo}"></button>
           <button class="btn btn-fantasma" type="button" data-emp-senha="${e.id}">Redefinir senha</button>
           <button class="btn btn-fantasma" type="button" data-emp-del="${e.id}">Excluir</button>
         </td>
@@ -387,8 +387,23 @@ async function renderEmpresasAdmin(main) {
     });
 
     sec.querySelectorAll('[data-emp-toggle]').forEach((b) => b.addEventListener('click', async () => {
-      try { await api('/api/empresas/' + b.dataset.empToggle, { method: 'PATCH', body: JSON.stringify({ ativo: b.dataset.ativo !== 'true' }) }); await recarregar(); }
-      catch (e) { toast(e.message || 'Falha.', 'erro'); }
+      if (b.disabled) return;
+      const novoAtivo = b.dataset.ativo !== 'true';
+      // Vira na hora (a animação elástica roda já) e trava contra toque
+      // duplo enquanto o servidor confirma; se falhar, volta ao estado.
+      b.setAttribute('aria-checked', String(novoAtivo));
+      b.disabled = true;
+      b.setAttribute('aria-busy', 'true');
+      try {
+        await api('/api/empresas/' + b.dataset.empToggle, { method: 'PATCH', body: JSON.stringify({ ativo: novoAtivo }) });
+        await recarregar();
+        sec.querySelector(`[data-emp-toggle="${b.dataset.empToggle}"]`)?.focus({ preventScroll: true });
+      } catch (e) {
+        b.setAttribute('aria-checked', String(!novoAtivo));
+        b.disabled = false;
+        b.removeAttribute('aria-busy');
+        toast(e.message || 'Falha.', 'erro');
+      }
     }));
 
     sec.querySelectorAll('[data-emp-senha]').forEach((b) => b.addEventListener('click', async () => {

@@ -92,7 +92,7 @@ try {
 const PUBLICO = path.join(AQUI, 'public');
 const PORTA = Number(process.env.PORT || 3210);
 const HOST = process.env.HOST || process.env.IP || '0.0.0.0';
-const VERSAO = '2.0.7';
+const VERSAO = '2.1.0';
 
 const db = await abrirBanco();
 const limitadorLogin = criarLimitador();
@@ -381,11 +381,50 @@ async function salvarParDeImagens(foto, thumb) {
   }
 }
 
+const PDF_MAX_BYTES = 15 * 1024 * 1024;
+
+// PDF original da nota: valida assinatura %PDF no servidor (não confia na
+// extensão/MIME que o navegador declarou) e guarda no mesmo storage.
+async function salvarPdf(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl) {
+    throw new HttpError(400, 'PDF inválido.');
+  }
+  const encontrado = /^data:application\/pdf;base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+  if (!encontrado) {
+    throw new HttpError(400, 'Formato não suportado. Envie um arquivo PDF.');
+  }
+  const buffer = Buffer.from(encontrado[1].replace(/\s/g, ''), 'base64');
+  if (!buffer.length) throw new HttpError(400, 'O PDF está vazio.');
+  if (buffer.length > PDF_MAX_BYTES) {
+    throw new HttpError(413, 'O PDF é muito grande (máximo de 15 MB).');
+  }
+  if (!buffer.subarray(0, 1024).includes('%PDF-')) {
+    throw new HttpError(400, 'Este arquivo não é um PDF válido ou está corrompido.');
+  }
+  const nome = `nota-pdf-${Date.now()}-${randomUUID().slice(0, 8)}.pdf`;
+  await enviarImagem(nome, buffer, 'application/pdf');
+  return nome;
+}
+
 function dadosNota(body) {
   const copia = { ...body };
   delete copia.foto;
   delete copia.thumb;
+  delete copia.pdf;
+  delete copia.pdf_nome;
+  delete copia.pdf_paginas;
+  delete copia.pdf_tamanho;
+  delete copia.remover_pdf;
   return copia;
+}
+
+// Nome de exibição do PDF: só o nome do arquivo, sem caminho nem aspas.
+function nomePdfSeguro(nome) {
+  return String(nome || 'nota.pdf')
+    .replace(/[\\/"]/g, '')
+    .replace(/[\u0000-\u001f]/g, '')
+    .trim()
+    .slice(0, 200) || 'nota.pdf';
 }
 
 function filtrosDaContas(url) {
@@ -705,6 +744,7 @@ async function tratarAutenticacao(req, res, caminho, metodo) {
       if (linha.thumb_arquivo && linha.thumb_arquivo !== linha.foto_arquivo) {
         await apagarImagem(linha.thumb_arquivo);
       }
+      if (linha.pdf_arquivo) await apagarImagem(linha.pdf_arquivo);
     }
     responderJson(res, 200, { ok: true, notas_excluidas: (arquivos || []).length });
     return true;
@@ -846,6 +886,30 @@ async function rotear(req, res) {
     return;
   }
 
+  if (metodo === 'GET' && caminho.startsWith('/arquivos/')) {
+    const nome = caminho.slice('/arquivos/'.length);
+    if (!/^[A-Za-z0-9._-]+\.pdf$/.test(nome) || nome.startsWith('.')) {
+      throw new HttpError(404, 'Arquivo não encontrado.');
+    }
+    if (!(await fotoPermitida(db, nome, req.escopo ?? null))) {
+      throw new HttpError(404, 'Arquivo não encontrado.');
+    }
+    const arquivo = await lerImagem(nome);
+    if (!arquivo) throw new HttpError(404, 'Arquivo não encontrado.');
+    const baixar = url.searchParams.get('baixar') === '1';
+    res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'Content-Length': arquivo.buffer.length,
+      'Content-Disposition': `${baixar ? 'attachment' : 'inline'}; filename="nota.pdf"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      // PDF não executa nada na origem do app: sandbox sem permissões.
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    });
+    res.end(arquivo.buffer);
+    return;
+  }
+
   if (metodo === 'GET' && !caminho.startsWith('/api/')) {
     const relativo = caminho.replace(/^\/+/, '');
     const arquivo = caminhoEstatico(PUBLICO, relativo);
@@ -853,7 +917,7 @@ async function rotear(req, res) {
       // Assets compilados têm hash no nome: podem ficar em cache para sempre.
       const cache = caminho.startsWith('/assets/')
         ? 'public, max-age=31536000, immutable'
-        : caminho.startsWith('/icons/')
+        : caminho.startsWith('/icons/') || caminho.startsWith('/vendor/')
           ? 'public, max-age=604800'
           : CACHE_SEM_HASH;
       await servirArquivo(res, arquivo, cache, req);
@@ -918,11 +982,18 @@ async function rotear(req, res) {
       const alvo = await obterNota(db, Number(body.nota_id), escopo);
       if (!alvo) throw new HttpError(404, 'Nota não encontrada.');
       nota = alvo; // ja tem vencimento/destinatario reconhecidos
-    } else if (typeof body?.imagem === 'string' && body.imagem) {
-      const resultado = await extrairNota(await configIA(db), body.imagem);
+    } else if (
+      (typeof body?.imagem === 'string' && body.imagem) ||
+      (typeof body?.texto_pdf === 'string' && body.texto_pdf.trim()) ||
+      (Array.isArray(body?.imagens) && body.imagens.length)
+    ) {
+      const resultado = await extrairNota(await configIA(db), {
+        texto: body.texto_pdf,
+        imagens: Array.isArray(body.imagens) ? body.imagens : body.imagem ? [body.imagem] : [],
+      });
       nota = resultado.nota;
     } else {
-      throw new HttpError(400, 'Envie uma foto (imagem) ou o id de uma nota.');
+      throw new HttpError(400, 'Envie uma foto, um PDF ou o id de uma nota.');
     }
 
     const r = await criarContaDaNotaIA(db, nota, req.escopo ?? null, cnpj);
@@ -1147,7 +1218,7 @@ async function rotear(req, res) {
     limitarAcao(req, limitadorAcoes, 'nota-nova');
     const body = await lerJson(req);
     if (typeof body.foto !== 'string' || !body.foto) {
-      throw new HttpError(400, 'A foto da nota é obrigatória.');
+      throw new HttpError(400, 'Anexe a foto ou o PDF da nota.');
     }
 
     const previa = normalizarNota(body);
@@ -1159,12 +1230,25 @@ async function rotear(req, res) {
     }
 
     const arquivos = await salvarParDeImagens(body.foto, body.thumb);
+    if (typeof body.pdf === 'string' && body.pdf) {
+      try {
+        arquivos.pdf = await salvarPdf(body.pdf);
+        arquivos.pdf_nome = nomePdfSeguro(body.pdf_nome);
+        arquivos.pdf_paginas = Math.min(Math.max(Number(body.pdf_paginas) || 0, 0), 10000);
+        arquivos.pdf_tamanho = Math.min(Math.max(Number(body.pdf_tamanho) || 0, 0), PDF_MAX_BYTES);
+      } catch (erro) {
+        await apagarImagem(arquivos.foto);
+        if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
+        throw erro;
+      }
+    }
     try {
       const nota = await criarNota(db, dadosNota(body), arquivos, req.empresaId ?? null);
       responderJson(res, 201, { nota });
     } catch (erro) {
       await apagarImagem(arquivos.foto);
       if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
+      if (arquivos.pdf) await apagarImagem(arquivos.pdf);
       if (erro?.code === '23505' || String(erro?.message || '').includes('UNIQUE')) {
         throw new HttpError(409, 'Esta nota já está cadastrada.');
       }
@@ -1200,10 +1284,29 @@ async function rotear(req, res) {
       if (typeof body.foto === 'string' && body.foto) {
         arquivos = await salvarParDeImagens(body.foto, body.thumb);
       }
+      const temPdfNovo = typeof body.pdf === 'string' && body.pdf;
+      if (temPdfNovo) {
+        arquivos = arquivos || {};
+        try {
+          arquivos.pdf = await salvarPdf(body.pdf);
+        } catch (erro) {
+          if (arquivos.foto) {
+            await apagarImagem(arquivos.foto);
+            if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
+          }
+          throw erro;
+        }
+        arquivos.pdf_nome = nomePdfSeguro(body.pdf_nome);
+        arquivos.pdf_paginas = Math.min(Math.max(Number(body.pdf_paginas) || 0, 0), 10000);
+        arquivos.pdf_tamanho = Math.min(Math.max(Number(body.pdf_tamanho) || 0, 0), PDF_MAX_BYTES);
+      } else if (body.remover_pdf === true || (arquivos?.foto && existente.pdf_url)) {
+        // Remover explícito, ou trocou o anexo por foto: o PDF antigo sai.
+        arquivos = { ...(arquivos || {}), pdf: '', pdf_nome: '', pdf_paginas: 0, pdf_tamanho: 0 };
+      }
 
       try {
         const nota = await atualizarNota(db, id, dadosNota(body), arquivos, escopo);
-        if (arquivos) {
+        if (arquivos?.foto) {
           if (existente.foto_url && arquivos.foto !== existente.foto_url.split('/').pop()) {
             await apagarImagem(existente.foto_url.split('/').pop());
           }
@@ -1215,12 +1318,17 @@ async function rotear(req, res) {
             await apagarImagem(existente.thumb_url.split('/').pop());
           }
         }
+        if (arquivos && 'pdf' in arquivos && existente.pdf_url) {
+          const pdfAntigo = existente.pdf_url.split('/').pop();
+          if (pdfAntigo && pdfAntigo !== arquivos.pdf) await apagarImagem(pdfAntigo);
+        }
         responderJson(res, 200, { nota });
       } catch (erro) {
-        if (arquivos) {
+        if (arquivos?.foto) {
           await apagarImagem(arquivos.foto);
           if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
         }
+        if (arquivos?.pdf) await apagarImagem(arquivos.pdf);
         throw erro;
       }
       return;
@@ -1241,6 +1349,7 @@ async function rotear(req, res) {
       if (arquivos) {
         await apagarImagem(arquivos.foto);
         if (arquivos.thumb !== arquivos.foto) await apagarImagem(arquivos.thumb);
+        if (arquivos.pdf) await apagarImagem(arquivos.pdf);
       }
       responderJson(res, 200, { ok: true });
       return;
@@ -1299,7 +1408,10 @@ async function rotear(req, res) {
     limitarAcao(req, limitadorIA, 'ia-extrair');
     const body = await lerJson(req);
     try {
-      const resultado = await extrairNota(await configIA(db), body.imagem);
+      const resultado = await extrairNota(await configIA(db), {
+        texto: body.texto_pdf,
+        imagens: Array.isArray(body.imagens) ? body.imagens : body.imagem ? [body.imagem] : [],
+      });
       responderJson(res, 200, { ok: true, ...resultado });
     } catch (erro) {
       if (erro instanceof HttpError) throw erro;

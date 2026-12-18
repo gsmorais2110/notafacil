@@ -43,6 +43,8 @@ const ICONES = {
   filtro: '<path d="M22 3H2l8 9.5V19l4 2v-8.5L22 3Z"/>',
   cadeado:
     '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  documento:
+    '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h6"/>',
   copiar:
     '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 };
@@ -107,6 +109,44 @@ const numeroFmt = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, max
 
 export function fmtMoeda(valor) {
   return moeda.format(Number(valor) || 0);
+}
+
+export function movimentoReduzido() {
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+// Contador rolando nos totais: elementos com data-contador="valor" sobem
+// (ou descem) até o valor real em ~650 ms, partindo do último valor da
+// mesma chave (filtro novo rola do total anterior para o novo). O HTML já
+// nasce com o valor final; em prefers-reduced-motion nada se move.
+const ultimosTotais = new Map();
+
+export function animarTotais(raiz = document) {
+  raiz.querySelectorAll('[data-contador]').forEach((el) => {
+    const destino = Number(el.dataset.contador) || 0;
+    const formato = el.dataset.contadorFormato || 'moeda';
+    const chave = el.dataset.contadorChave || '';
+    const formatar = (v) => (formato === 'inteiro' ? String(Math.round(v)) : fmtMoeda(v));
+    const inicio = chave && ultimosTotais.has(chave) ? ultimosTotais.get(chave) : 0;
+    if (chave) ultimosTotais.set(chave, destino);
+    el.setAttribute('aria-label', formatar(destino));
+    if (movimentoReduzido() || inicio === destino) {
+      el.textContent = formatar(destino);
+      return;
+    }
+    const duracao = 650;
+    const comeco = performance.now();
+    el.textContent = formatar(inicio);
+    const passo = (agora) => {
+      if (!el.isConnected) return;
+      const p = Math.min(1, (agora - comeco) / duracao);
+      const suave = 1 - Math.pow(1 - p, 3);
+      el.textContent = formatar(inicio + (destino - inicio) * suave);
+      if (p < 1) requestAnimationFrame(passo);
+      else el.textContent = formatar(destino);
+    };
+    requestAnimationFrame(passo);
+  });
 }
 
 export function fmtNumero(valor, casas = 2) {

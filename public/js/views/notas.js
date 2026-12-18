@@ -1,6 +1,6 @@
-import { CATEGORIAS, api, debounce, esc, fmtMoeda, icon } from '../comum.js';
+import { CATEGORIAS, animarTotais, api, debounce, esc, fmtMoeda, icon } from '../comum.js';
 import { estado, limparFiltros, temFiltros } from '../estado.js';
-import { linhaNota, vazioNotas } from '../componentes.js';
+import { ligarDeslizeNotas, linhaNota, vazioNotas } from '../componentes.js';
 
 let tokenCarregamento = 0;
 
@@ -24,19 +24,20 @@ function atualizarLinkExportacao() {
 }
 
 function esqueleto() {
-  return Array.from({ length: 4 })
+  const linhas = Array.from({ length: 4 })
     .map(
       () => `
-      <div style="display:flex;gap:13px;align-items:center;padding:13px 8px;border-bottom:1px solid var(--linha)">
+      <div aria-hidden="true" style="display:flex;gap:13px;align-items:center;padding:13px 8px;border-bottom:1px solid var(--linha)">
         <span class="esqueleto" style="width:50px;height:50px;border-radius:9px;flex:none"></span>
-        <span style="flex:1;display:flex;flex-direction:column;gap:6px">
+        <span style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0">
           <span class="esqueleto" style="height:11px;width:45%"></span>
           <span class="esqueleto" style="height:9px;width:28%"></span>
         </span>
-        <span class="esqueleto" style="height:12px;width:72px"></span>
+        <span class="esqueleto" style="height:12px;width:72px;flex:none"></span>
       </div>`
     )
     .join('');
+  return `<div role="status" aria-label="Carregando notas">${linhas}</div>`;
 }
 
 async function carregarResultados() {
@@ -54,13 +55,14 @@ async function carregarResultados() {
     const resumo = document.querySelector('[data-resumo]');
     if (resumo) {
       const partes = [
-        `<strong>${dados.total}</strong> ${dados.total === 1 ? 'nota' : 'notas'}`,
-        `<strong>${fmtMoeda(dados.soma)}</strong> no total`,
+        `<strong data-contador="${dados.total}" data-contador-formato="inteiro" data-contador-chave="notas-qtd">${dados.total}</strong> ${dados.total === 1 ? 'nota' : 'notas'}`,
+        `<strong data-contador="${dados.soma}" data-contador-chave="notas-soma">${fmtMoeda(dados.soma)}</strong> no total`,
       ];
       if (Number(dados.tributos) > 0) {
         partes.push(`${fmtMoeda(dados.tributos)} em tributos`);
       }
       resumo.innerHTML = partes.join(' <span aria-hidden="true">·</span> ');
+      animarTotais(resumo);
     }
 
     if (!dados.notas.length) {
@@ -85,6 +87,7 @@ async function carregarResultados() {
     }
 
     container.innerHTML = `<div class="lista-notas">${dados.notas.map(linhaNota).join('')}</div>`;
+    ligarDeslizeNotas(container, carregarResultados);
   } catch (erro) {
     if (token !== tokenCarregamento) return;
     container.innerHTML = `

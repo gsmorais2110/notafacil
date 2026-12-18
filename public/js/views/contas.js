@@ -1,4 +1,5 @@
 import { api, esc, fmtMoeda, icon, toast } from '../comum.js';
+import { prepararPdf } from '../pdf.js';
 
 const TIPOS = [
   ['pagar', 'A pagar'],
@@ -99,6 +100,7 @@ export async function renderContas(main) {
             <a class="btn btn-secundario" href="#/notas">${icon('lista', 17)} Notas do meu CNPJ</a>
             <button class="btn btn-primario" type="button" data-puxar>${icon('raio', 17)} Puxar das notas</button>
             <label class="btn btn-primario btn-anexar" data-puxar-ia><input class="input-arquivo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-ia-foto aria-label="Puxar com IA (foto)" /><span data-puxar-ia-rotulo>${icon('raio', 17)} Puxar com IA (foto)</span></label>
+            <label class="btn btn-secundario btn-anexar" data-puxar-ia-pdf><input class="input-arquivo" type="file" accept="application/pdf,.pdf" data-ia-pdf aria-label="Puxar com IA (PDF)" /><span data-puxar-ia-pdf-rotulo>${icon('documento', 17)} Puxar com IA (PDF)</span></label>
           </div>
         </div>
 
@@ -172,6 +174,35 @@ export async function renderContas(main) {
       try {
         const imagem = await paraDataUrl(arquivo);
         const r = await api('/api/contas/ia', { method: 'POST', body: JSON.stringify({ imagem }) });
+        if (r.ja_existia) toast('Essa nota ja virou conta.');
+        else {
+          const rec = r.reconhecido || {};
+          toast('IA reconheceu a conta' + (rec.vencimento ? ' - venc. ' + fmtData(rec.vencimento) : ''));
+        }
+        await pintar();
+      } catch (erro) {
+        toast(erro.message, 'erro');
+        if (botao) botao.removeAttribute('aria-disabled');
+        e.target.disabled = false;
+        if (rotulo && rotulo.dataset.rotulo) rotulo.innerHTML = rotulo.dataset.rotulo;
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    main.querySelector('[data-ia-pdf]')?.addEventListener('change', async (e) => {
+      const arquivo = e.target.files && e.target.files[0];
+      if (!arquivo) return;
+      const botao = main.querySelector('[data-puxar-ia-pdf]');
+      const rotulo = main.querySelector('[data-puxar-ia-pdf-rotulo]');
+      if (botao) botao.setAttribute('aria-disabled', 'true');
+      e.target.disabled = true;
+      if (rotulo) { rotulo.dataset.rotulo = rotulo.innerHTML; rotulo.textContent = 'Lendo o PDF…'; }
+      try {
+        const pdf = await prepararPdf(arquivo);
+        if (rotulo) rotulo.textContent = 'Analisando com IA…';
+        const corpo = pdf.texto ? { texto_pdf: pdf.texto } : { imagens: pdf.imagensIA };
+        const r = await api('/api/contas/ia', { method: 'POST', body: JSON.stringify(corpo) });
         if (r.ja_existia) toast('Essa nota ja virou conta.');
         else {
           const rec = r.reconhecido || {};

@@ -61,6 +61,12 @@ function notaDaLinha(linha, completa = true, assinadas = null) {
     observacoes: linha.observacoes,
     foto_url: fotoUrl,
     thumb_url: thumbUrl,
+    // PDF original da nota (quando anexado): servido pela rota /arquivos,
+    // que confere a empresa da sessão. foto_url é a prévia da 1ª página.
+    pdf_url: linha.pdf_arquivo ? `/arquivos/${encodeURIComponent(linha.pdf_arquivo)}` : '',
+    pdf_nome: linha.pdf_nome || '',
+    pdf_paginas: numero(linha.pdf_paginas),
+    pdf_tamanho: numero(linha.pdf_tamanho),
     conferida: Boolean(linha.conferida),
     vencimento: linha.vencimento || '',
     destinatario_cnpj: linha.destinatario_cnpj || '',
@@ -213,6 +219,12 @@ const MIGRACOES = `
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS destinatario_cnpj TEXT NOT NULL DEFAULT '';
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS destinatario_nome TEXT NOT NULL DEFAULT '';
 
+  -- PDF original anexado à nota (foto_arquivo guarda a prévia da 1ª página).
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS pdf_arquivo TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS pdf_nome TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS pdf_paginas INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS pdf_tamanho BIGINT NOT NULL DEFAULT 0;
+
 `;
 
 export function stringConexao() {
@@ -288,8 +300,9 @@ export async function criarNota(db, entrada, arquivos = {}, empresaId = null) {
       data_emissao, valor_total, tributos_total, forma_pagamento, categoria,
       observacoes, itens_json, tributos_json, alertas_json, foto_arquivo,
       thumb_arquivo, conferida, busca, criado_em, atualizado_em,
-      vencimento, destinatario_cnpj, destinatario_nome, empresa_id
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+      vencimento, destinatario_cnpj, destinatario_nome, empresa_id,
+      pdf_arquivo, pdf_nome, pdf_paginas, pdf_tamanho
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
     RETURNING id`,
     [
       nota.tipo_documento,
@@ -317,6 +330,10 @@ export async function criarNota(db, entrada, arquivos = {}, empresaId = null) {
       nota.destinatario_cnpj || '',
       nota.destinatario_nome || '',
       empresaId ?? null,
+      arquivos.pdf || '',
+      arquivos.pdf_nome || '',
+      Number(arquivos.pdf_paginas) || 0,
+      Number(arquivos.pdf_tamanho) || 0,
     ]
   );
 
@@ -357,8 +374,13 @@ export async function atualizarNota(db, id, entrada, arquivos = null, empresaId 
   const nota = normalizarNota(entrada, { origem: entrada?.origem });
   const busca = montarBusca(nota);
   const tributosTotal = nota.tributos.total || 0;
-  const foto = arquivos ? arquivos.foto : existente.foto_arquivo;
-  const thumb = arquivos ? arquivos.thumb || arquivos.foto : existente.thumb_arquivo;
+  const foto = arquivos?.foto ? arquivos.foto : existente.foto_arquivo;
+  const thumb = arquivos?.foto ? arquivos.thumb || arquivos.foto : existente.thumb_arquivo;
+  const temPdfNovo = arquivos && 'pdf' in arquivos;
+  const pdf = temPdfNovo ? arquivos.pdf || '' : existente.pdf_arquivo || '';
+  const pdfNome = temPdfNovo ? arquivos.pdf_nome || '' : existente.pdf_nome || '';
+  const pdfPaginas = temPdfNovo ? Number(arquivos.pdf_paginas) || 0 : numero(existente.pdf_paginas);
+  const pdfTamanho = temPdfNovo ? Number(arquivos.pdf_tamanho) || 0 : numero(existente.pdf_tamanho);
 
   await db.consultar(
     `UPDATE notafacil_notas SET
@@ -368,8 +390,9 @@ export async function atualizarNota(db, id, entrada, arquivos = null, empresaId 
       itens_json = $13, tributos_json = $14, alertas_json = $15, foto_arquivo = $16,
       thumb_arquivo = $17, conferida = $18, busca = $19,
       vencimento = $20, destinatario_cnpj = $21, destinatario_nome = $22,
-      atualizado_em = $23
-    WHERE id = $24`,
+      pdf_arquivo = $23, pdf_nome = $24, pdf_paginas = $25, pdf_tamanho = $26,
+      atualizado_em = $27
+    WHERE id = $28`,
     [
       nota.tipo_documento,
       nota.emitente_nome,
@@ -393,6 +416,10 @@ export async function atualizarNota(db, id, entrada, arquivos = null, empresaId 
       nota.vencimento || '',
       nota.destinatario_cnpj || '',
       nota.destinatario_nome || '',
+      pdf,
+      pdfNome,
+      pdfPaginas,
+      pdfTamanho,
       agoraISO(),
       id,
     ]
@@ -421,7 +448,7 @@ export async function excluirNota(db, id, empresaId = null) {
   const paramsSel = [id];
   filtroEmpresa(base, paramsSel, empresaId);
   const { rows } = await db.consultar(
-    `SELECT foto_arquivo, thumb_arquivo FROM notafacil_notas WHERE ${base.join(' AND ')}`,
+    `SELECT foto_arquivo, thumb_arquivo, pdf_arquivo FROM notafacil_notas WHERE ${base.join(' AND ')}`,
     paramsSel
   );
   const linha = rows[0];
@@ -430,7 +457,7 @@ export async function excluirNota(db, id, empresaId = null) {
   const paramsDel = [id];
   filtroEmpresa(baseDel, paramsDel, empresaId);
   await db.consultar(`DELETE FROM notafacil_notas WHERE ${baseDel.join(' AND ')}`, paramsDel);
-  return { foto: linha.foto_arquivo, thumb: linha.thumb_arquivo };
+  return { foto: linha.foto_arquivo, thumb: linha.thumb_arquivo, pdf: linha.pdf_arquivo || '' };
 }
 
 export async function buscarPorChave(db, chave, ignorarId = 0, empresaId = null) {
@@ -1052,7 +1079,7 @@ export async function definirEmpresaSenha(db, id, senha) {
 // servidor). Sem isso os dados ficariam órfãos no banco depois da exclusão.
 export async function excluirEmpresa(db, id) {
   const { rows } = await db.consultar(
-    'SELECT foto_arquivo, thumb_arquivo FROM notafacil_notas WHERE empresa_id = $1',
+    'SELECT foto_arquivo, thumb_arquivo, pdf_arquivo FROM notafacil_notas WHERE empresa_id = $1',
     [id]
   );
   const { rows: fotosCaixa } = await db.consultar(
@@ -1073,7 +1100,7 @@ export async function excluirEmpresa(db, id) {
 
 export async function fotoPermitida(db, nome, empresaId = null) {
   const { rows } = await db.consultar(
-    `SELECT empresa_id FROM notafacil_notas WHERE foto_arquivo = $1 OR thumb_arquivo = $1
+    `SELECT empresa_id FROM notafacil_notas WHERE foto_arquivo = $1 OR thumb_arquivo = $1 OR pdf_arquivo = $1
      UNION ALL
      SELECT empresa_id FROM notafacil_caixas WHERE foto_fechamento = $1
      LIMIT 1`,

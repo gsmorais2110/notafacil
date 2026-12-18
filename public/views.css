@@ -361,10 +361,60 @@
 .analise-progresso span {
   display: block;
   height: 100%;
-  width: 12%;
   border-radius: inherit;
   background: #7fd6a8;
-  transition: width 0.5s ease;
+}
+
+/* Faixa indeterminada: desliza sem fingir porcentagem (a IA não informa
+   progresso real). Usada na foto e dentro do botão Analisar. */
+.progresso-faixa {
+  width: 42%;
+  animation: progresso-deslizar 1.25s ease-in-out infinite;
+}
+@keyframes progresso-deslizar {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(265%); }
+}
+
+/* Botão Analisar durante a leitura: vira barra de progresso.
+   Fundo verde escuro (trilha), faixa clara deslizando, rótulo por cima. */
+.btn.btn-progresso:disabled {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--acento-forte);
+  border-color: var(--acento-forte);
+  opacity: 1; /* .btn:disabled esmaece; aqui o estado já é o progresso */
+  cursor: progress;
+}
+.btn-progresso-trilha {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+.btn-progresso .progresso-faixa {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, #7fd6a8 45%, transparent);
+}
+.btn-progresso-rotulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-progresso .spinner {
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Sem deslize: faixa parada ocupando a trilha, ainda sem fingir %. */
+  .progresso-faixa {
+    animation: none !important;
+    transform: none;
+    width: 100%;
+    opacity: 0.55;
+  }
 }
 .analise-capa .btn-fantasma { color: #ffffff; min-height: 44px; }
 
@@ -458,6 +508,18 @@
   padding: 0 20px;
 }
 
+
+.pdf-info {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--fraco);
+  overflow-wrap: anywhere;
+}
+.pdf-info svg { flex: none; margin-top: 2px; color: var(--acento-texto); }
+.pdf-info strong { color: var(--tinta); }
 
 .upload-dica {
   font-size: 0.75rem !important;
