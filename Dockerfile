@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Imagem do NotaFácil (Node 24 + Postgres/Supabase externo).
 # O app nao guarda estado local relevante: fotos ficam no Supabase Storage.
 #
