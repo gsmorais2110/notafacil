@@ -1,4 +1,4 @@
-import { abrirZoom, api, confirmar, esc, fmtData, fmtMoeda, fmtValorInput, icon, numeroBR, toast } from '../comum.js';
+import { abrirZoom, api, confirmar, copiarComRetorno, esc, fmtData, fmtMoeda, fmtValorInput, icon, numeroBR, toast } from '../comum.js';
 import { prepararImagem } from './editor.js';
 
 const estado = {
@@ -661,12 +661,11 @@ export async function renderCaixa(main) {
       })
     );
 
-    const copiarResumo = async (texto) => {
-      const ok = await copiarTexto(texto);
-      toast(ok ? 'Resumo copiado. É só colar onde quiser.' : 'Não consegui copiar automaticamente neste navegador.', ok ? 'ok' : 'erro');
+    const copiarResumo = async (texto, botao) => {
+      await copiarComRetorno(botao, texto, 'Resumo');
     };
 
-    main.querySelector('[data-copiar-resumo]')?.addEventListener('click', () => {
+    main.querySelector('[data-copiar-resumo]')?.addEventListener('click', (e) => {
       const c = dados.aberto;
       if (!c) return;
       const bruto = campoContado?.value.trim();
@@ -679,7 +678,8 @@ export async function renderCaixa(main) {
           contado: bruto ? numeroBR(bruto) : null,
           foto: Boolean(fotoFechamento),
           observacoes: main.querySelector('[data-obs-fechar]')?.value.trim() || '',
-        })
+        }),
+        e.currentTarget
       );
     });
 
@@ -695,7 +695,8 @@ export async function renderCaixa(main) {
             notas: [],
             foto: Boolean(c.foto_fechamento_url),
             observacoes: c.observacoes || '',
-          })
+          }),
+          botao
         );
       })
     );

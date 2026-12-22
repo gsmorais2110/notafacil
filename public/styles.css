@@ -2423,3 +2423,42 @@ button, [role="button"], .chip, .menu-botao, .sidebar-fechar, .btn, .btn-icone, 
 .aviso-identificado { align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--acento-claro); border-color: var(--linha-forte); color: var(--acento-texto); margin-bottom: 14px; }
 .aviso-identificado-acoes { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 .aviso-identificado .btn { min-height: 44px; }
+
+/* Botões úteis: tremer no erro, check de sucesso, copiado --------------- */
+@keyframes tremer {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+.tremer { animation: tremer 0.38s ease; }
+.campo-invalido, input.campo-invalido, select.campo-invalido {
+  border-color: var(--vermelho) !important;
+  box-shadow: 0 0 0 3px var(--vermelho-claro);
+}
+.btn.btn-sucesso, .btn.btn-sucesso:disabled {
+  background: var(--acento);
+  border-color: var(--acento);
+  color: #ffffff;
+  opacity: 1;
+  cursor: default;
+}
+.btn-primario .spinner, .btn-sucesso .spinner {
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+}
+.codigo-fallback {
+  flex: 1 1 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px dashed var(--linha-forte);
+  border-radius: 10px;
+  background: var(--superficie-2);
+  color: var(--tinta);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tremer { animation: none !important; }
+}

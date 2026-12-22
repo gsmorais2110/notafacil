@@ -35,7 +35,14 @@
       .btn:hover { background:#0f4a34; }
       .btn:active { transform:scale(0.99); }
       .btn:focus-visible { outline:3px solid var(--color-border-control, #7c8a54); outline-offset:2px; }
-      .btn:disabled { opacity:.6; cursor:default; }
+      .btn:disabled { opacity:.6; cursor:progress; }
+      .btn { display:flex; align-items:center; justify-content:center; gap:8px; }
+      .spinner { width:18px; height:18px; border:2px solid rgba(255,255,255,.4); border-top-color:#fff; border-radius:50%; animation:girar .7s linear infinite; }
+      @keyframes girar { to { transform:rotate(360deg); } }
+      @keyframes tremer { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-7px)} 40%{transform:translateX(6px)} 60%{transform:translateX(-4px)} 80%{transform:translateX(3px)} }
+      .tremer { animation:tremer .38s ease; }
+      input.campo-invalido { border-color:#cc0000; box-shadow:0 0 0 3px #fde3e3; }
+      @media (prefers-reduced-motion: reduce) { *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important} .tremer{animation:none!important} }
       .erro { display:none; background:var(--color-error-muted, #fde3e3); color:var(--color-text-error, #cc0000); border:1px solid var(--color-border-error, #f0b8b8); padding:12px; border-radius:12px; font-size:0.875rem; line-height:1.45; margin-bottom:16px; }
       .erro.visivel { display:block; }
       .dica { color:var(--muted); font-size:0.8125rem; margin-top:12px; text-align:center; }

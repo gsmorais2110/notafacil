@@ -2,12 +2,16 @@ import {
   abrirZoom,
   aiConfigurada,
   api,
+  causaCodigoInvalido,
+  dataValidaISO,
   esc,
   fmtData,
   hojeISO,
   icon,
+  marcarInvalido,
   movimentoReduzido,
   toast,
+  tremer,
 } from '../comum.js';
 import { estado } from '../estado.js';
 import { consumirFotoPendente, guardarAvisoContas } from '../foto-pendente.js';
@@ -103,7 +107,13 @@ function atualizarSalvar(main) {
   const caixa = main.querySelector('[data-conferida]');
   if (caixa) editor.nota.conferida = caixa.checked;
   const botao = main.querySelector('[data-salvar]');
-  if (botao && !editor.salvando) botao.disabled = salvarIndisponivel();
+  if (botao && !editor.salvando) {
+    // Bloqueado por Dados conferidos continua clicável só pra responder:
+    // treme na caixa e diz a causa, sem salvar (padrão do esgotado).
+    // Analisando/salvando trava de verdade contra toque duplo.
+    botao.disabled = Boolean(editor.analisando);
+    botao.setAttribute('aria-disabled', String(salvarIndisponivel()));
+  }
   const dica = main.querySelector('[data-dica-salvar]');
   if (dica) dica.textContent = dicaSalvar();
 }
@@ -354,7 +364,7 @@ function paginaEditor() {
         <span class="campo-dica" id="dica-salvar" data-dica-salvar>${esc(dicaSalvar())}</span>
         <div class="acoes">
           <button class="btn btn-fantasma" type="button" data-cancelar>Cancelar</button>
-          <button class="btn btn-primario btn-salvar" type="button" data-salvar aria-describedby="dica-salvar" ${salvarIndisponivel() ? 'disabled' : ''}>
+          <button class="btn btn-primario btn-salvar" type="button" data-salvar aria-describedby="dica-salvar" aria-disabled="${salvarIndisponivel()}" ${editor.analisando ? 'disabled' : ''}>
             ${icon('check', 18)} Salvar nota
           </button>
         </div>
@@ -655,6 +665,16 @@ async function analisar(main) {
     pagina(main);
     ligar(main);
     toast('Dados preenchidos pela IA. Confira antes de salvar.', 'ok');
+    const botaoAnalisar = main.querySelector('[data-analisar]');
+    if (botaoAnalisar && !movimentoReduzido()) {
+      const original = botaoAnalisar.innerHTML;
+      botaoAnalisar.classList.add('btn-sucesso');
+      botaoAnalisar.innerHTML = '<span aria-hidden="true">✓</span> Lido';
+      setTimeout(() => {
+        botaoAnalisar.classList.remove('btn-sucesso');
+        if (botaoAnalisar.isConnected && !editor?.analisando) botaoAnalisar.innerHTML = original;
+      }, 1400);
+    }
     if (window.innerWidth < 881) {
       main.querySelector('.editor-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -685,9 +705,23 @@ async function salvar(main) {
   if (!dados.conferida) {
     toast('Marque Dados conferidos para salvar.', 'info');
     const caixa = main.querySelector('[data-conferida]');
-    caixa?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    caixa?.scrollIntoView({ behavior: movimentoReduzido() ? 'auto' : 'smooth', block: 'center' });
+    tremer(caixa?.closest('.aviso') || caixa);
     caixa?.focus({ preventScroll: true });
     atualizarSalvar(main);
+    return;
+  }
+  if (dados.data_emissao && !dataValidaISO(dados.data_emissao)) {
+    marcarInvalido(main.querySelector('#data_emissao'), 'A data de emissão não é válida. Confira dia, mês e ano.');
+    return;
+  }
+  if (dados.valor_total < 0) {
+    marcarInvalido(main.querySelector('#valor_total'), 'O valor total não pode ser negativo.');
+    return;
+  }
+  const causaCodigo = causaCodigoInvalido(dados.codigo_pagamento);
+  if (causaCodigo) {
+    marcarInvalido(main.querySelector('#codigo_pagamento'), causaCodigo);
     return;
   }
 
@@ -696,8 +730,7 @@ async function salvar(main) {
     return;
   }
   if (!dados.emitente_nome && !dados.valor_total && !dados.itens.length) {
-    toast('Informe ao menos o emitente, o valor total ou um item.', 'erro');
-    main.querySelector('#emitente_nome')?.focus();
+    marcarInvalido(main.querySelector('#emitente_nome'), 'Informe ao menos o emitente, o valor total ou um item.');
     return;
   }
   if (!dados.data_emissao) dados.data_emissao = hojeISO();
@@ -766,6 +799,7 @@ async function salvar(main) {
     toast(erro.message, 'erro');
     if (botao) {
       botao.innerHTML = `${icon('check', 18)} Salvar nota`;
+      tremer(botao);
     }
     atualizarSalvar(main);
   }

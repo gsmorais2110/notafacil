@@ -1,4 +1,4 @@
-import { api, esc, fmtMoeda, icon, toast } from '../comum.js';
+import { api, botaoCheck, botaoOcupado, causaCodigoInvalido, copiarComRetorno, dataValidaISO, esc, fmtMoeda, icon, marcarInvalido, toast, tremer } from '../comum.js';
 import { consumirAvisoContas, guardarFotoPendente } from '../foto-pendente.js';
 import { ehPdf, prepararPdf } from '../pdf.js';
 import { decodificarQrArquivo } from '../qr.js';
@@ -60,21 +60,6 @@ function codigoLabel(c) {
   return 'Código de pagamento';
 }
 
-async function copiarTexto(texto, rotulo) {
-  try {
-    await navigator.clipboard.writeText(texto);
-  } catch {
-    const area = document.createElement('textarea');
-    area.value = texto;
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    document.execCommand('copy');
-    area.remove();
-  }
-  toast(rotulo + ' copiado. Cole no app do banco para pagar.');
-}
 
 function parseValor(texto) {
   const limpo = String(texto || '').replace(/[^\d.,]/g, '');
@@ -299,7 +284,7 @@ export async function renderContas(main) {
         const rotulo = main.querySelector(`[data-buscar-codigo-rotulo="${contaId}"]`);
         if (rotulo) {
           rotulo.setAttribute('aria-disabled', 'true');
-          rotulo.lastChild.textContent = ' Buscando…';
+          rotulo.innerHTML = '<span class="spinner pequeno" aria-hidden="true"></span> Buscando…';
         }
         input.disabled = true;
         try {
@@ -351,7 +336,7 @@ export async function renderContas(main) {
       const rotulo = main.querySelector('[data-puxar-ia-rotulo]');
       if (botao) botao.setAttribute('aria-disabled', 'true');
       e.target.disabled = true;
-      if (rotulo) { rotulo.dataset.rotulo = rotulo.innerHTML; rotulo.textContent = 'Analisando com IA…'; }
+      if (rotulo) { rotulo.dataset.rotulo = rotulo.innerHTML; rotulo.innerHTML = '<span class="spinner pequeno" aria-hidden="true"></span> Analisando com IA…'; }
       try {
         const [{ ia, grande }, qr] = await Promise.all([
           prepararImagem(arquivo),
@@ -385,10 +370,10 @@ export async function renderContas(main) {
       const rotulo = main.querySelector('[data-puxar-ia-pdf-rotulo]');
       if (botao) botao.setAttribute('aria-disabled', 'true');
       e.target.disabled = true;
-      if (rotulo) { rotulo.dataset.rotulo = rotulo.innerHTML; rotulo.textContent = 'Lendo o PDF…'; }
+      if (rotulo) { rotulo.dataset.rotulo = rotulo.innerHTML; rotulo.innerHTML = '<span class="spinner pequeno" aria-hidden="true"></span> Lendo o PDF…'; }
       try {
         const pdf = await prepararPdf(arquivo);
-        if (rotulo) rotulo.textContent = 'Analisando com IA…';
+        if (rotulo) rotulo.innerHTML = '<span class="spinner pequeno" aria-hidden="true"></span> Analisando com IA…';
         const corpo = pdf.texto ? { texto_pdf: pdf.texto } : { imagens: pdf.imagensIA };
         corpo.codigo_qr = pdf.qrPix || '';
         corpo.documento = pdf.dataUrl;
@@ -407,14 +392,17 @@ export async function renderContas(main) {
     });
 
     main.querySelector('[data-puxar]')?.addEventListener('click', async (e) => {
-      e.target.disabled = true;
+      const restaurar = botaoOcupado(e.currentTarget, 'Puxando…');
+      if (!restaurar) return;
       try {
         const r2 = await api('/api/contas/importar-notas', { method: 'POST' });
         toast(r2.criadas > 0 ? `${r2.criadas} conta(s) criada(s) a partir das notas.` : 'Nenhuma nota nova para puxar.');
+        await botaoCheck(e.currentTarget, 'Pronto');
         await pintar();
       } catch (erro) {
         toast(erro.message, 'erro');
-        e.target.disabled = false;
+        tremer(e.currentTarget);
+        restaurar();
       }
     });
 
@@ -440,6 +428,30 @@ export async function renderContas(main) {
       e.preventDefault();
       const dados = Object.fromEntries(new FormData(formConta).entries());
       const editId = formConta.dataset.editId;
+      const campo = (nome) => formConta.querySelector(`[name="${nome}"]`);
+      if (!String(dados.contraparte || '').trim()) {
+        marcarInvalido(campo('contraparte'), 'Informe a contraparte (emitente / cliente).');
+        return;
+      }
+      const valorConta = parseValor(dados.valor);
+      if (!Number.isFinite(valorConta) || valorConta <= 0) {
+        marcarInvalido(campo('valor'), 'Informe um valor maior que zero.');
+        return;
+      }
+      for (const [nome, rotulo] of [['vencimento', 'vencimento'], ['emissao', 'emissão']]) {
+        if (dados[nome] && !dataValidaISO(dados[nome])) {
+          marcarInvalido(campo(nome), `A data de ${rotulo} não é válida. Confira dia, mês e ano.`);
+          return;
+        }
+      }
+      const causaCodigo = causaCodigoInvalido(dados.codigo_pagamento);
+      if (causaCodigo) {
+        marcarInvalido(campo('codigo_pagamento'), causaCodigo);
+        return;
+      }
+      const botao = formConta.querySelector('button[type="submit"]');
+      const restaurar = botaoOcupado(botao, editId ? 'Salvando…' : 'Adicionando…');
+      if (!restaurar) return;
       try {
         if (editId) {
           await api(`/api/contas/${editId}`, { method: 'PUT', body: JSON.stringify(dados) });
@@ -448,11 +460,14 @@ export async function renderContas(main) {
           await api('/api/contas', { method: 'POST', body: JSON.stringify(dados) });
           toast('Conta adicionada.');
         }
+        await botaoCheck(botao, editId ? 'Atualizada' : 'Adicionada');
         main.__editando = null;
         main.dataset.editando = '0';
         await pintar();
       } catch (erro) {
         toast(erro.message, 'erro');
+        tremer(botao);
+        restaurar();
       }
     });
     main.querySelector('[data-cancelar-edicao]')?.addEventListener('click', () => {
@@ -488,7 +503,7 @@ export async function renderContas(main) {
     main.querySelectorAll('[data-copiar-codigo]').forEach((b) =>
       b.addEventListener('click', () => {
         const c = contas.find((x) => String(x.id) === b.dataset.copiarCodigo);
-        if (c?.codigo_pagamento) copiarTexto(c.codigo_pagamento, codigoLabel(c));
+        if (c?.codigo_pagamento) copiarComRetorno(b, c.codigo_pagamento, codigoLabel(c));
       })
     );
     main.querySelectorAll('[data-desfazer-pagamento]').forEach((b) =>
@@ -571,8 +586,8 @@ export async function renderContas(main) {
     root.querySelector('.modal')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) fechar();
     });
-    root.querySelector('[data-copiar-modal]')?.addEventListener('click', () =>
-      copiarTexto(c.codigo_pagamento, codigoLabel(c))
+    root.querySelector('[data-copiar-modal]')?.addEventListener('click', (e) =>
+      copiarComRetorno(e.currentTarget, c.codigo_pagamento, codigoLabel(c))
     );
     const inputComprovante = root.querySelector('[data-comprovante]');
     inputComprovante?.addEventListener('change', () => {
@@ -587,18 +602,21 @@ export async function renderContas(main) {
       const campoValorForm = form.querySelector('[name="valor"]');
       const valor = parseValor(campoValorForm.value);
       if (!Number.isFinite(valor) || valor <= 0) {
-        toast('Informe um valor maior que zero.', 'erro');
-        campoValorForm.focus();
+        marcarInvalido(campoValorForm, 'Informe um valor maior que zero.');
         return;
       }
       if (valor > c.saldo + 0.005) {
-        toast('O valor é maior que o saldo em aberto (' + fmtMoeda(c.saldo) + ').', 'erro');
-        campoValorForm.focus();
+        marcarInvalido(campoValorForm, 'O valor é maior que o saldo em aberto (' + fmtMoeda(c.saldo) + ').');
+        return;
+      }
+      const campoData = form.querySelector('[name="data_pagamento"]');
+      if (!dataValidaISO(campoData.value)) {
+        marcarInvalido(campoData, 'Informe a data do pagamento. Confira dia, mês e ano.');
         return;
       }
       const botao = root.querySelector('[data-confirmar-pagamento]');
-      botao.disabled = true;
-      botao.textContent = 'Registrando…';
+      const restaurar = botaoOcupado(botao, 'Registrando…');
+      if (!restaurar) return;
       try {
         const corpo = {
           valor,
@@ -613,6 +631,7 @@ export async function renderContas(main) {
           corpo.comprovante_nome = arquivo.name;
         }
         const r = await api(`/api/contas/${c.id}/pagamentos`, { method: 'POST', body: JSON.stringify(corpo) });
+        await botaoCheck(botao, receber ? 'Recebido' : 'Pago');
         fechar();
         toast(r.conta?.saldo > 0
           ? `${receber ? 'Recebimento' : 'Pagamento'} parcial registrado. Falta ${fmtMoeda(r.conta.saldo)}.`
@@ -620,8 +639,8 @@ export async function renderContas(main) {
         await pintar();
       } catch (erro) {
         toast(erro.message, 'erro');
-        botao.disabled = false;
-        botao.innerHTML = `${icon('check', 17)} Confirmar ${receber ? 'recebimento' : 'pagamento'}`;
+        tremer(botao);
+        restaurar();
       }
     });
 

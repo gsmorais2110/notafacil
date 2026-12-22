@@ -177,6 +177,13 @@
       .btn-instalar:hover { background: #e2efe8; }
       .btn-instalar:focus-visible { outline: 3px solid color-mix(in srgb, var(--acento) 35%, transparent); outline-offset: 2px; }
       .instalar-instrucao { margin: 10px auto 0; max-width: 320px; color: var(--fraco); font-size: 0.875rem; line-height: 1.45; }
+      @keyframes tremer { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-7px)} 40%{transform:translateX(6px)} 60%{transform:translateX(-4px)} 80%{transform:translateX(3px)} }
+      .tremer { animation: tremer 0.38s ease; }
+      input.campo-invalido { border-color: var(--vermelho); box-shadow: 0 0 0 3px var(--vermelho-claro); }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+        .tremer { animation: none !important; }
+      }
     </style>
     <script src="/js/pwa.js" defer></script>
   </head>

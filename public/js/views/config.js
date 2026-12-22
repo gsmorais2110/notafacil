@@ -1,4 +1,4 @@
-import { aiConfigurada, api, confirmar, esc, icon, toast } from '../comum.js';
+import { aiConfigurada, api, botaoCheck, botaoOcupado, confirmar, esc, icon, marcarInvalido, toast, tremer } from '../comum.js';
 import { carregarConfig, estado } from '../estado.js';
 
 const PRESETS_UI = {
@@ -242,12 +242,15 @@ ${estado.admin ? `<section class="card config-secao">
 
   main.querySelector('[data-salvar-config]')?.addEventListener('click', async (evento) => {
     const botao = evento.currentTarget;
-    botao.disabled = true;
+    const restaurar = botaoOcupado(botao, 'Salvando…');
+    if (!restaurar) return;
     try {
       await salvar(false);
+      await botaoCheck(botao, 'Salvo');
     } catch (erro) {
       toast(erro.message, 'erro');
-      botao.disabled = false;
+      tremer(botao);
+      restaurar();
     }
   });
 
@@ -307,15 +310,16 @@ ${estado.admin ? `<section class="card config-secao">
     const nova = main.querySelector('[data-senha-nova]')?.value || '';
 
     if (nova.length < 8) {
-      toast('A nova senha precisa ter pelo menos 8 caracteres.', 'erro');
+      marcarInvalido(main.querySelector('[data-senha-nova]'), 'A nova senha precisa ter pelo menos 8 caracteres.');
       return;
     }
     if (!atual) {
-      toast('Digite a senha atual.', 'erro');
+      marcarInvalido(main.querySelector('[data-senha-atual]'), 'Digite a senha atual.');
       return;
     }
 
-    botao.disabled = true;
+    const restaurarSenha = botaoOcupado(botao, 'Atualizando…');
+    if (!restaurarSenha) return;
     try {
       await api('/api/senha', {
         method: 'POST',
@@ -324,10 +328,12 @@ ${estado.admin ? `<section class="card config-secao">
       main.querySelector('[data-senha-atual]').value = '';
       main.querySelector('[data-senha-nova]').value = '';
       toast('Senha atualizada. Os outros aparelhos vão precisar entrar de novo.', 'ok');
+      await botaoCheck(botao, 'Atualizada');
+      restaurarSenha();
     } catch (erro) {
       toast(erro.message, 'erro');
-    } finally {
-      botao.disabled = false;
+      tremer(botao);
+      restaurarSenha();
     }
   });
 }
@@ -402,6 +408,7 @@ async function renderEmpresasAdmin(main) {
         b.setAttribute('aria-checked', String(!novoAtivo));
         b.disabled = false;
         b.removeAttribute('aria-busy');
+        tremer(b);
         toast(e.message || 'Falha.', 'erro');
       }
     }));

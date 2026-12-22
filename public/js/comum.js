@@ -296,6 +296,166 @@ export function toast(mensagem, tipo = 'ok', duracao = 4200) {
   setTimeout(remover, duracao);
 }
 
+
+// Botões úteis (esboço aprovado): spinner + trava de toque duplo, check
+// no sucesso, tremer no erro com a causa no toast e Copiado com fallback
+// selecionado. Clique simples sempre; prefers-reduced-motion desliga o
+// movimento pela regra global do CSS e encurta as esperas de check aqui.
+
+export function tremer(el) {
+  if (!el) return;
+  el.classList.remove('tremer');
+  void el.offsetWidth;
+  el.classList.add('tremer');
+  setTimeout(() => el.classList.remove('tremer'), 450);
+}
+
+export function marcarInvalido(el, mensagem) {
+  if (el) {
+    el.classList.add('campo-invalido');
+    el.setAttribute('aria-invalid', 'true');
+    el.addEventListener('input', () => {
+      el.classList.remove('campo-invalido');
+      el.removeAttribute('aria-invalid');
+    }, { once: true });
+    tremer(el.closest('.campo') || el);
+    el.focus({ preventScroll: false });
+  }
+  if (mensagem) toast(mensagem, 'erro');
+}
+
+// Trava o botão com spinner enquanto a operação roda (toque duplo não
+// envia duas vezes). Devolve função que restaura o rótulo original.
+export function botaoOcupado(botao, rotulo) {
+  if (!botao) return () => {};
+  if (botao.dataset.ocupado === '1') return null;
+  const original = botao.innerHTML;
+  botao.dataset.ocupado = '1';
+  botao.disabled = true;
+  botao.setAttribute('aria-busy', 'true');
+  botao.innerHTML = `<span class="spinner pequeno" aria-hidden="true"></span> ${esc(rotulo)}`;
+  return () => {
+    delete botao.dataset.ocupado;
+    botao.disabled = false;
+    botao.removeAttribute('aria-busy');
+    if (botao.isConnected) botao.innerHTML = original;
+  };
+}
+
+// Check no botão antes de seguir (salvar, pagar, entrar). Espera curta
+// só pra leitura do retorno; em movimento reduzido não espera.
+export async function botaoCheck(botao, rotulo, esperaMs = 650) {
+  if (!botao) return;
+  botao.disabled = true;
+  botao.removeAttribute('aria-busy');
+  botao.classList.add('btn-sucesso');
+  botao.innerHTML = `<span aria-hidden="true">✓</span> ${esc(rotulo)}`;
+  if (!movimentoReduzido() && esperaMs > 0) {
+    await new Promise((r) => setTimeout(r, esperaMs));
+  }
+}
+
+// Copia com retorno ✓ Copiado no próprio botão. Se o navegador barrar a
+// cópia automática, o código aparece num campo selecionado pra copiar
+// na mão (fallback do esboço), com a causa no toast.
+export async function copiarComRetorno(botao, texto, rotulo = 'Código') {
+  let copiado = false;
+  try {
+    await navigator.clipboard.writeText(texto);
+    copiado = true;
+  } catch {
+    try {
+      const area = document.createElement('textarea');
+      area.value = texto;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      copiado = document.execCommand('copy');
+      area.remove();
+    } catch { copiado = false; }
+  }
+  if (botao) {
+    const original = botao.innerHTML;
+    botao.classList.add('btn-sucesso');
+    botao.innerHTML = '<span aria-hidden="true">✓</span> Copiado';
+    setTimeout(() => {
+      botao.classList.remove('btn-sucesso');
+      if (botao.isConnected) botao.innerHTML = original;
+    }, 2000);
+  }
+  if (copiado) {
+    toast(rotulo + ' copiado. Cole no app do banco para pagar.');
+  } else if (botao) {
+    botao.parentElement?.querySelector('.codigo-fallback')?.remove();
+    const campo = document.createElement('input');
+    campo.className = 'codigo-fallback';
+    campo.readOnly = true;
+    campo.value = texto;
+    campo.setAttribute('aria-label', rotulo + ' (copie manualmente)');
+    botao.insertAdjacentElement('afterend', campo);
+    campo.focus();
+    campo.select();
+    toast('Não consegui copiar automaticamente. O código ficou selecionado, copie na mão.', 'erro');
+  }
+  return copiado;
+}
+
+export function dataValidaISO(valor) {
+  const m = String(valor || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]);
+}
+
+// Mesma régua do servidor (src/codigo-pagamento.mjs): Pix 000201 só com
+// EMV íntegro e CRC16 certo; linha digitável só com 47/48 dígitos.
+// Outro código manual continua aceito, como antes. Devolve '' se ok ou
+// a causa pra mostrar tremendo no campo.
+export function causaCodigoInvalido(codigo) {
+  const bruto = String(codigo ?? '').trim();
+  if (!bruto) return '';
+  if (bruto.startsWith('000201')) {
+    if (bruto.length < 40 || bruto.length > 600) return 'O Pix está truncado ou longo demais. Confira o código inteiro.';
+    const campos = new Map();
+    let pos = 0;
+    while (pos < bruto.length) {
+      if (pos + 4 > bruto.length) return 'O Pix está truncado ou corrompido. Confira o código inteiro.';
+      const id = bruto.slice(pos, pos + 2);
+      const tamanho = Number(bruto.slice(pos + 2, pos + 4));
+      if (!/^\d{2}$/.test(id) || !Number.isInteger(tamanho) || pos + 4 + tamanho > bruto.length) {
+        return 'O Pix está truncado ou corrompido. Confira o código inteiro.';
+      }
+      campos.set(id, bruto.slice(pos + 4, pos + 4 + tamanho));
+      pos += 4 + tamanho;
+    }
+    const conta = campos.get('26') || '';
+    if (!conta.toLowerCase().includes('br.gov.bcb.pix')) return 'Esse código não é um Pix copia e cola válido.';
+    const crcInformado = campos.get('63') || '';
+    if (!/^[0-9A-Fa-f]{4}$/.test(crcInformado) || !bruto.endsWith(crcInformado)) {
+      return 'O Pix não termina com o CRC de conferência. Confira o código inteiro.';
+    }
+    let crc = 0xffff;
+    const texto = bruto.slice(0, -4);
+    for (let i = 0; i < texto.length; i++) {
+      crc ^= texto.charCodeAt(i) << 8;
+      for (let bit = 0; bit < 8; bit++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+    if (crc.toString(16).toUpperCase().padStart(4, '0') !== crcInformado.toUpperCase()) {
+      return 'O CRC do Pix não confere: algum caractere foi copiado errado.';
+    }
+    return '';
+  }
+  if (/^[\d.\s-]+$/.test(bruto)) {
+    const digitos = bruto.replace(/\D/g, '');
+    if (digitos.length !== 47 && digitos.length !== 48) {
+      return `A linha digitável tem ${digitos.length} dígitos; o certo é 47 ou 48. Confira o boleto.`;
+    }
+  }
+  return '';
+}
+
 export function aiConfigurada(ai) {
   if (!ai || !ai.base_url || !ai.model) return false;
   if (ai.has_key) return true;

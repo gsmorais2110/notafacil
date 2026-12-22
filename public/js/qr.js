@@ -16,7 +16,7 @@ function carregarJsqr() {
         return;
       }
       const script = document.createElement('script');
-      script.src = '/vendor/jsqr.min.js?v=2.3.0';
+      script.src = '/vendor/jsqr.min.js?v=2.4.0';
       script.onload = () =>
         window.jsQR ? resolve(window.jsQR) : reject(new Error('jsQR não carregou.'));
       script.onerror = () => reject(new Error('Não foi possível carregar o leitor de QR.'));

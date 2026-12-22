@@ -1,4 +1,4 @@
-import { aiConfigurada, api, esc, fmtMoeda, icon, toast } from '../comum.js';
+import { aiConfigurada, api, botaoCheck, botaoOcupado, esc, fmtMoeda, icon, movimentoReduzido, toast, tremer } from '../comum.js';
 import { estado } from '../estado.js';
 import { guardarAvisoContas, guardarFotoPendente } from '../foto-pendente.js';
 import { decodificarQrArquivo } from '../qr.js';
@@ -254,6 +254,12 @@ async function identificar(main, arquivo) {
     });
     clearInterval(timer);
     const nota = resultado.nota || {};
+    const rotuloId = nota.classificacao === 'conta' ? '✓ É conta' : nota.classificacao === 'nota' ? '✓ É nota' : '';
+    if (rotuloId && !movimentoReduzido()) {
+      const caixa = main.querySelector('.escanear-identificando');
+      if (caixa) caixa.innerHTML = `<strong>${rotuloId}</strong>`;
+      await new Promise((r) => setTimeout(r, 550));
+    }
     const extras = {
       nota,
       origem: 'escanear',
@@ -313,14 +319,14 @@ function telaAmbigua(main, arquivo, fotoData, nota, qr, url) {
     location.hash = '#/nova';
   });
   main.querySelector('[data-e-conta]')?.addEventListener('click', async (e) => {
-    e.target.disabled = true;
-    e.target.textContent = 'Criando conta…';
+    const restaurar = botaoOcupado(e.currentTarget, 'Criando conta…');
+    if (!restaurar) return;
     try {
       await criarContaEscaneada(main, arquivo, fotoData, nota, qr, url);
     } catch (erro) {
       toast(erro.message || 'Não foi possível criar a conta.', 'erro');
-      e.target.disabled = false;
-      e.target.textContent = 'É conta';
+      tremer(e.currentTarget);
+      restaurar();
     }
   });
   main.querySelector('[data-tirar-outra-ambigua]')?.addEventListener('click', () => {
@@ -360,7 +366,8 @@ function telaPrevia(main) {
         <button class="btn btn-primario" type="button" data-usar-foto>${icon('check', 18)} Usar foto</button>
       </div>
     </div>`;
-  main.querySelector('[data-usar-foto]')?.addEventListener('click', () => {
+  main.querySelector('[data-usar-foto]')?.addEventListener('click', (e) => {
+    if (!botaoOcupado(e.currentTarget, 'Identificando…')) return;
     const arquivo = fotoCapturada.arquivo;
     fotoCapturada = null;
     entregar(main, arquivo);

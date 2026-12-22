@@ -26,6 +26,39 @@
           erro.textContent = mensagem;
           erro.classList.toggle('visivel', Boolean(mensagem));
         }
+        function tremer(el) {
+          if (!el) return;
+          el.classList.remove('tremer');
+          void el.offsetWidth;
+          el.classList.add('tremer');
+          setTimeout(function () { el.classList.remove('tremer'); }, 450);
+        }
+        function invalido(campo, mensagem) {
+          mostrarErro(mensagem);
+          if (campo) {
+            campo.classList.add('campo-invalido');
+            campo.setAttribute('aria-invalid', 'true');
+            campo.addEventListener('input', function () {
+              campo.classList.remove('campo-invalido');
+              campo.removeAttribute('aria-invalid');
+            }, { once: true });
+            tremer(campo.closest('.campo') || campo);
+            campo.focus();
+          }
+        }
+        function ocupado(botao, rotulo) {
+          botao.disabled = true;
+          botao.setAttribute('aria-busy', 'true');
+          botao.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>' + rotulo + '</span>';
+        }
+        async function checkEEntrar(botao) {
+          botao.removeAttribute('aria-busy');
+          botao.innerHTML = '<span aria-hidden="true">✓</span><span>Entrando…</span>';
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            await new Promise(function (r) { setTimeout(r, 450); });
+          }
+          location.replace(voltar);
+        }
 
         async function carregarEstado() {
           try {
@@ -63,18 +96,15 @@
           mostrarErro('');
 
           if (senha.value.length < (primeiroAcesso ? 8 : 1)) {
-            mostrarErro(primeiroAcesso ? 'A senha precisa ter pelo menos 8 caracteres.' : 'Digite a senha.');
-            senha.focus();
+            invalido(senha, primeiroAcesso ? 'A senha precisa ter pelo menos 8 caracteres.' : 'Digite a senha.');
             return;
           }
           if (primeiroAcesso && senha.value !== confirmar.value) {
-            mostrarErro('As duas senhas não são iguais.');
-            confirmar.focus();
+            invalido(confirmar, 'As duas senhas não são iguais.');
             return;
           }
-
-          enviar.disabled = true;
-          enviar.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Verificando…</span>';
+          if (enviar.disabled) return;
+          ocupado(enviar, 'Verificando…');
 
           try {
             const resposta = await fetch(primeiroAcesso ? '/api/senha' : '/api/entrar', {
@@ -85,17 +115,20 @@
             const dados = await resposta.json().catch(() => ({}));
 
             if (!resposta.ok) {
-              mostrarErro(dados.erro || 'Não foi possível entrar.');
+              invalido(senha, dados.erro || 'Não foi possível entrar.');
               enviar.disabled = false;
+              enviar.removeAttribute('aria-busy');
               enviar.innerHTML = '<span id="rotulo-enviar">' + (primeiroAcesso ? 'Criar senha e entrar' : 'Entrar') + '</span>';
               senha.select();
               return;
             }
 
-            location.replace(voltar);
+            await checkEEntrar(enviar);
           } catch {
             mostrarErro('Não foi possível falar com o sistema. Verifique se ele está rodando.');
+            tremer(enviar);
             enviar.disabled = false;
+            enviar.removeAttribute('aria-busy');
             enviar.innerHTML = '<span id="rotulo-enviar">' + (primeiroAcesso ? 'Criar senha e entrar' : 'Entrar') + '</span>';
           }
         });
@@ -128,11 +161,15 @@
         formEmpresa.addEventListener('submit', async function (evento) {
           evento.preventDefault();
           mostrarErro('');
-          const email = document.getElementById('emp-email').value.trim();
-          const senhaEmp = document.getElementById('emp-senha').value;
-          if (!email || !senhaEmp) { mostrarErro('Informe e-mail e senha.'); return; }
+          const campoEmail = document.getElementById('emp-email');
+          const campoSenhaEmp = document.getElementById('emp-senha');
+          const email = campoEmail.value.trim();
+          const senhaEmp = campoSenhaEmp.value;
+          if (!email) { invalido(campoEmail, 'Informe o e-mail da empresa.'); return; }
+          if (!senhaEmp) { invalido(campoSenhaEmp, 'Informe a senha.'); return; }
           const btn = document.getElementById('enviar-empresa');
-          btn.disabled = true;
+          if (btn.disabled) return;
+          ocupado(btn, 'Verificando…');
           try {
             const resposta = await fetch('/api/entrar-empresa', {
               method: 'POST',
@@ -141,14 +178,20 @@
             });
             const dados = await resposta.json().catch(() => ({}));
             if (!resposta.ok) {
-              mostrarErro(dados.erro || 'E-mail ou senha incorretos.');
+              invalido(campoSenhaEmp, dados.erro || 'E-mail ou senha incorretos.');
               btn.disabled = false;
+              btn.removeAttribute('aria-busy');
+              btn.innerHTML = '<span>Entrar como empresa</span>';
+              campoSenhaEmp.select();
               return;
             }
-            location.replace(voltar);
+            await checkEEntrar(btn);
           } catch {
             mostrarErro('Não foi possível falar com o sistema.');
+            tremer(btn);
             btn.disabled = false;
+            btn.removeAttribute('aria-busy');
+            btn.innerHTML = '<span>Entrar como empresa</span>';
           }
         });
 
