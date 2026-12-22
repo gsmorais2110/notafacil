@@ -304,6 +304,15 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     .slice(0, 50);
   if (!vencimento && duplicatas.length) vencimento = duplicatas[0].vencimento || '';
 
+  // Código pra pagar (linha digitável ou Pix copia e cola), sem inventar.
+  let codigoPagamento = limparTexto(e.codigo_pagamento ?? e.linha_digitavel ?? e.pix_copia_e_cola, 600).replace(/\s/g, '');
+  const digitosCodigo = codigoPagamento.replace(/\D/g, '');
+  if (/^[\d.-]+$/.test(codigoPagamento) && (digitosCodigo.length === 47 || digitosCodigo.length === 48)) {
+    codigoPagamento = digitosCodigo;
+  } else if (!codigoPagamento.startsWith('000201')) {
+    codigoPagamento = '';
+  }
+
   return {
     tipo_documento: normalizarTipoDocumento(e.tipo_documento ?? e.tipo),
     emitente_nome: limparTexto(e.emitente_nome ?? emitente.nome, 200),
@@ -320,6 +329,7 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     categoria: normalizarCategoria(e.categoria),
     observacoes: limparTexto(e.observacoes ?? e.observacao, 2000),
     vencimento,
+    codigo_pagamento: codigoPagamento,
     destinatario_cnpj: destinatarioCnpj,
     destinatario_nome: destinatarioNome,
     duplicatas,

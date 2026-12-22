@@ -7,6 +7,7 @@ const TIPOS = [
 ];
 const STATUS = [
   ['aberta', 'Aberta'],
+  ['parcial', 'Parcial'],
   ['paga', 'Paga'],
   ['recebida', 'Recebida'],
   ['cancelada', 'Cancelada'],
@@ -31,9 +32,54 @@ function hojeLocalISO() {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
+const FORMAS_PAGAMENTO = [
+  ['pix', 'Pix'],
+  ['boleto', 'Boleto'],
+  ['cartao', 'Cartão'],
+  ['dinheiro', 'Dinheiro'],
+  ['transferencia', 'Transferência'],
+  ['outro', 'Outro'],
+];
+
+function formaLabel(f) {
+  return (FORMAS_PAGAMENTO.find(([v]) => v === f) || [f, 'Outro'])[1];
+}
+
 function contaVencida(c) {
-  if (c.status !== 'aberta' || !c.vencimento) return false;
+  if ((c.status !== 'aberta' && c.status !== 'parcial') || !c.vencimento) return false;
+  if (Number(c.saldo ?? c.valor) <= 0) return false;
   return c.vencimento < hojeLocalISO();
+}
+
+function codigoLabel(c) {
+  if (c.codigo_tipo === 'pix') return 'Pix copia e cola';
+  if (c.codigo_tipo === 'boleto') return 'Linha digitável do boleto';
+  return 'Código de pagamento';
+}
+
+async function copiarTexto(texto, rotulo) {
+  try {
+    await navigator.clipboard.writeText(texto);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = texto;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  toast(rotulo + ' copiado. Cole no app do banco para pagar.');
+}
+
+function parseValor(texto) {
+  const limpo = String(texto || '').replace(/[^\d.,]/g, '');
+  if (!limpo) return NaN;
+  const normalizado = limpo.includes(',')
+    ? limpo.replace(/\./g, '').replace(',', '.')
+    : limpo;
+  return Number(normalizado);
 }
 
 export async function renderContas(main) {
@@ -66,6 +112,7 @@ export async function renderContas(main) {
       <div class="campo"><label>Vencimento</label><input name="vencimento" type="date" value="${esc(c?.vencimento || '')}" /></div>
       <div class="campo"><label>Emissão</label><input name="emissao" type="date" value="${esc(c?.emissao || '')}" /></div>
       <div class="campo"><label>CNPJ da empresa</label><input name="cnpj" inputmode="numeric" value="${esc(c?.cnpj || cnpjEmpresa)}" /></div>
+      <div class="campo" style="grid-column:1/-1"><label>Código pra pagar (Pix copia e cola ou linha digitável, opcional)</label><input name="codigo_pagamento" autocomplete="off" spellcheck="false" placeholder="Cole o código do boleto ou do Pix" value="${esc(c?.codigo_pagamento || '')}" /></div>
       <div class="campo campo-acao">
         <button class="btn btn-primario" type="submit">${icon('check', 17)} ${c ? 'Salvar alterações' : 'Adicionar conta'}</button>
         ${c ? '<button class="btn btn-fantasma" type="button" data-cancelar-edicao>Cancelar</button>' : ''}
@@ -147,13 +194,27 @@ export async function renderContas(main) {
                   ${c.contraparte_cnpj ? `<span>CNPJ ${esc(formatarCnpj(c.contraparte_cnpj))}</span>` : ''}
                   ${c.nota_id ? `<a href="#/nota/${c.nota_id}">${icon('nota', 14)} Nota #${c.nota_id}</a>` : ''}
                 </div>
+                ${(c.pagamentos || []).length ? `<p class="conta-saldo">${c.tipo === 'receber' ? 'Recebido' : 'Pago'} <strong>${fmtMoeda(c.pago)}</strong> de ${fmtMoeda(c.valor)}${c.saldo > 0 ? ` · falta <strong>${fmtMoeda(c.saldo)}</strong>` : ''}</p>` : ''}
+                ${c.codigo_pagamento && c.saldo > 0 ? `<div class="conta-codigo"><span>${esc(codigoLabel(c))}</span><button class="btn btn-secundario btn-pequeno" type="button" data-copiar-codigo="${c.id}">${icon('copiar', 15)} Copiar código</button></div>` : ''}
+                ${(c.pagamentos || []).length ? `<details class="pag-historico"><summary>Pagamentos (${c.pagamentos.length})</summary>
+                  ${c.pagamentos.map((pg) => `<div class="pag-item">
+                    <span><strong>${fmtMoeda(pg.valor)}</strong> · ${fmtData(pg.data_pagamento)} · ${esc(formaLabel(pg.forma))}${pg.observacao ? ` · ${esc(pg.observacao)}` : ''}</span>
+                    <span class="pag-item-acoes">
+                      ${pg.comprovante_url ? `<a class="btn btn-fantasma btn-pequeno" href="${esc(pg.comprovante_url)}" target="_blank" rel="noopener">${icon('documento', 14)} Comprovante</a>` : ''}
+                      <button class="btn btn-fantasma btn-pequeno" type="button" data-desfazer-pagamento="${c.id}:${pg.id}">Desfazer</button>
+                    </span>
+                  </div>`).join('')}
+                </details>` : ''}
               </div>
               <div class="conta-valor-lado">
-                <strong>${fmtMoeda(c.valor)}</strong>
+                <strong>${fmtMoeda(c.saldo > 0 && (c.status === 'parcial') ? c.saldo : c.valor)}</strong>
+                ${c.status === 'parcial' ? '<small class="conta-falta">falta pagar</small>' : ''}
                 <div class="acoes-linha">
-                  ${c.status === 'aberta'
-                    ? `<button class="btn btn-secundario btn-pequeno" type="button" data-quitar="${c.id}">${icon('check', 15)} Quitar</button>`
-                    : `<button class="btn btn-fantasma btn-pequeno" type="button" data-reabrir="${c.id}">Reabrir</button>`}
+                  ${(c.status === 'aberta' || c.status === 'parcial') && c.saldo > 0
+                    ? `<button class="btn btn-primario btn-pequeno" type="button" data-pagar="${c.id}">${icon('check', 15)} ${c.tipo === 'receber' ? 'Receber' : 'Pagar'}</button>`
+                    : (c.status === 'paga' || c.status === 'recebida') && !(c.pagamentos || []).length
+                      ? `<button class="btn btn-fantasma btn-pequeno" type="button" data-reabrir="${c.id}">Reabrir</button>`
+                      : ''}
                   <button class="btn btn-fantasma btn-pequeno" type="button" data-editar="${c.id}">Editar</button>
                   <button class="btn btn-perigo btn-pequeno" type="button" data-apagar-conta="${c.id}">Excluir</button>
                 </div>
@@ -292,10 +353,29 @@ export async function renderContas(main) {
         toast(erro.message, 'erro');
       }
     };
-    main.querySelectorAll('[data-quitar]').forEach((b) =>
+    main.querySelectorAll('[data-pagar]').forEach((b) =>
       b.addEventListener('click', () => {
-        const c = contas.find((x) => String(x.id) === b.dataset.quitar);
-        mudarStatus(b.dataset.quitar, c?.tipo === 'receber' ? 'recebida' : 'paga');
+        const c = contas.find((x) => String(x.id) === b.dataset.pagar);
+        if (c) abrirPagamento(c);
+      })
+    );
+    main.querySelectorAll('[data-copiar-codigo]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const c = contas.find((x) => String(x.id) === b.dataset.copiarCodigo);
+        if (c?.codigo_pagamento) copiarTexto(c.codigo_pagamento, codigoLabel(c));
+      })
+    );
+    main.querySelectorAll('[data-desfazer-pagamento]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const [contaId, pagamentoId] = b.dataset.desfazerPagamento.split(':');
+        if (!confirm('Desfazer este pagamento? O saldo da conta volta a ficar em aberto.')) return;
+        try {
+          await api(`/api/contas/${contaId}/pagamentos/${pagamentoId}`, { method: 'DELETE' });
+          toast('Pagamento desfeito.');
+          await pintar();
+        } catch (erro) {
+          toast(erro.message, 'erro');
+        }
       })
     );
     main.querySelectorAll('[data-reabrir]').forEach((b) => b.addEventListener('click', () => mudarStatus(b.dataset.reabrir, 'aberta')));
@@ -311,6 +391,117 @@ export async function renderContas(main) {
         }
       })
     );
+  };
+
+
+  const abrirPagamento = (c) => {
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const receber = c.tipo === 'receber';
+    const verbo = receber ? 'Receber' : 'Pagar';
+    const formaPadrao = c.codigo_tipo === 'pix' ? 'pix' : c.codigo_tipo === 'boleto' ? 'boleto' : 'pix';
+    document.body.style.overflow = 'hidden';
+    root.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-pagamento">
+        <form class="modal-caixa modal-pagamento" data-form-pagamento>
+          <div class="modal-pag-topo">
+            <h2 id="titulo-pagamento">${verbo} conta</h2>
+            <button class="btn-icone" type="button" data-fechar-pagamento aria-label="Fechar">${icon('x', 20)}</button>
+          </div>
+          <p class="modal-pag-conta"><strong>${esc(c.contraparte || 'Sem contraparte')}</strong>${c.descricao ? ` · ${esc(c.descricao)}` : ''}<br>
+          Valor ${fmtMoeda(c.valor)}${c.pago > 0 ? ` · já ${receber ? 'recebido' : 'pago'} ${fmtMoeda(c.pago)}` : ''} · falta <strong>${fmtMoeda(c.saldo)}</strong></p>
+          ${c.codigo_pagamento ? `<div class="conta-codigo"><span>${esc(codigoLabel(c))}</span><button class="btn btn-secundario btn-pequeno" type="button" data-copiar-modal>${icon('copiar', 15)} Copiar código</button></div>
+          <p class="campo-dica">Copie o código, pague no app do banco e depois confirme aqui para registrar.</p>` : ''}
+          <div class="pag-form">
+            <div class="campo"><label>Valor ${receber ? 'recebido' : 'pago'} (R$)</label>
+              <input name="valor" type="text" inputmode="decimal" autocomplete="off" required value="${String(c.saldo.toFixed(2)).replace('.', ',')}" /></div>
+            <div class="campo"><label>Data</label>
+              <input name="data_pagamento" type="date" required value="${hojeLocalISO()}" /></div>
+            <div class="campo"><label>Forma</label>
+              <select name="forma">${opcoes(FORMAS_PAGAMENTO, formaPadrao)}</select></div>
+            <div class="campo"><label>Observação (opcional)</label>
+              <input name="observacao" maxlength="500" placeholder="Ex.: pago pelo Inter" /></div>
+            <div class="campo" style="grid-column:1/-1"><label>Comprovante (opcional, foto ou PDF)</label>
+              <label class="btn btn-secundario btn-anexar pag-comprovante">
+                <input class="input-arquivo" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" data-comprovante aria-label="Anexar comprovante" />
+                <span data-comprovante-rotulo>${icon('documento', 16)} Anexar comprovante</span>
+              </label></div>
+          </div>
+          <div class="modal-acoes">
+            <button class="btn btn-secundario" type="button" data-fechar-pagamento>Cancelar</button>
+            <button class="btn btn-primario" type="submit" data-confirmar-pagamento>${icon('check', 17)} Confirmar ${receber ? 'recebimento' : 'pagamento'}</button>
+          </div>
+        </form>
+      </div>`;
+
+    const fechar = () => {
+      root.innerHTML = '';
+      document.body.style.overflow = '';
+      document.removeEventListener('keydown', aoTeclar);
+    };
+    const aoTeclar = (e) => { if (e.key === 'Escape') fechar(); };
+    document.addEventListener('keydown', aoTeclar);
+    root.querySelectorAll('[data-fechar-pagamento]').forEach((b) => b.addEventListener('click', fechar));
+    root.querySelector('.modal')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) fechar();
+    });
+    root.querySelector('[data-copiar-modal]')?.addEventListener('click', () =>
+      copiarTexto(c.codigo_pagamento, codigoLabel(c))
+    );
+    const inputComprovante = root.querySelector('[data-comprovante]');
+    inputComprovante?.addEventListener('change', () => {
+      const arquivo = inputComprovante.files && inputComprovante.files[0];
+      const rotulo = root.querySelector('[data-comprovante-rotulo]');
+      if (arquivo && rotulo) rotulo.textContent = arquivo.name;
+    });
+
+    root.querySelector('[data-form-pagamento]')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const campoValorForm = form.querySelector('[name="valor"]');
+      const valor = parseValor(campoValorForm.value);
+      if (!Number.isFinite(valor) || valor <= 0) {
+        toast('Informe um valor maior que zero.', 'erro');
+        campoValorForm.focus();
+        return;
+      }
+      if (valor > c.saldo + 0.005) {
+        toast('O valor é maior que o saldo em aberto (' + fmtMoeda(c.saldo) + ').', 'erro');
+        campoValorForm.focus();
+        return;
+      }
+      const botao = root.querySelector('[data-confirmar-pagamento]');
+      botao.disabled = true;
+      botao.textContent = 'Registrando…';
+      try {
+        const corpo = {
+          valor,
+          data_pagamento: form.querySelector('[name="data_pagamento"]').value,
+          forma: form.querySelector('[name="forma"]').value,
+          observacao: form.querySelector('[name="observacao"]').value.trim(),
+        };
+        const arquivo = inputComprovante?.files && inputComprovante.files[0];
+        if (arquivo) {
+          if (arquivo.size > 15 * 1024 * 1024) throw new Error('O comprovante é muito grande (máximo de 15 MB).');
+          corpo.comprovante = await paraDataUrl(arquivo);
+          corpo.comprovante_nome = arquivo.name;
+        }
+        const r = await api(`/api/contas/${c.id}/pagamentos`, { method: 'POST', body: JSON.stringify(corpo) });
+        fechar();
+        toast(r.conta?.saldo > 0
+          ? `${receber ? 'Recebimento' : 'Pagamento'} parcial registrado. Falta ${fmtMoeda(r.conta.saldo)}.`
+          : `Conta ${receber ? 'recebida' : 'paga'} por inteiro.`);
+        await pintar();
+      } catch (erro) {
+        toast(erro.message, 'erro');
+        botao.disabled = false;
+        botao.innerHTML = `${icon('check', 17)} Confirmar ${receber ? 'recebimento' : 'pagamento'}`;
+      }
+    });
+
+    const campoValor = root.querySelector('[name="valor"]');
+    campoValor?.focus();
+    campoValor?.select();
   };
 
   await pintar();

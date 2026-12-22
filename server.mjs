@@ -37,6 +37,8 @@ import {
   criarConta,
   atualizarConta,
   excluirConta,
+  registrarPagamento,
+  excluirPagamento,
   importarContasDasNotas,
   criarContaDaNotaIA,
   caixaAberto,
@@ -92,7 +94,7 @@ try {
 const PUBLICO = path.join(AQUI, 'public');
 const PORTA = Number(process.env.PORT || 3210);
 const HOST = process.env.HOST || process.env.IP || '0.0.0.0';
-const VERSAO = '2.1.0';
+const VERSAO = '2.2.0';
 
 const db = await abrirBanco();
 const limitadorLogin = criarLimitador();
@@ -385,7 +387,7 @@ const PDF_MAX_BYTES = 15 * 1024 * 1024;
 
 // PDF original da nota: valida assinatura %PDF no servidor (não confia na
 // extensão/MIME que o navegador declarou) e guarda no mesmo storage.
-async function salvarPdf(dataUrl) {
+async function salvarPdf(dataUrl, prefixo = 'nota-pdf') {
   if (typeof dataUrl !== 'string' || !dataUrl) {
     throw new HttpError(400, 'PDF inválido.');
   }
@@ -401,7 +403,7 @@ async function salvarPdf(dataUrl) {
   if (!buffer.subarray(0, 1024).includes('%PDF-')) {
     throw new HttpError(400, 'Este arquivo não é um PDF válido ou está corrompido.');
   }
-  const nome = `nota-pdf-${Date.now()}-${randomUUID().slice(0, 8)}.pdf`;
+  const nome = `${prefixo}-${Date.now()}-${randomUUID().slice(0, 8)}.pdf`;
   await enviarImagem(nome, buffer, 'application/pdf');
   return nome;
 }
@@ -1007,8 +1009,47 @@ async function rotear(req, res) {
         destinatario_cnpj: nota.destinatario_cnpj || '',
         destinatario_nome: nota.destinatario_nome || '',
         emitente_cnpj: nota.emitente_cnpj || '',
+        codigo_pagamento: nota.codigo_pagamento || '',
       },
     });
+    return;
+  }
+
+  // Registrar pagamento (parcial ou total) com comprovante opcional foto/PDF.
+  const pagamentoMatch = caminho.match(/^\/api\/contas\/(\d+)\/pagamentos$/);
+  if (pagamentoMatch && metodo === 'POST') {
+    limitarAcao(req, limitadorAcoes, 'conta-pagamento');
+    const body = await lerJson(req);
+    const contaId = Number(pagamentoMatch[1]);
+    let comprovanteArquivo = '';
+    let comprovanteNome = '';
+    if (typeof body?.comprovante === 'string' && body.comprovante) {
+      if (body.comprovante.startsWith('data:application/pdf')) {
+        comprovanteArquivo = await salvarPdf(body.comprovante, 'comprovante');
+      } else {
+        comprovanteArquivo = await salvarImagem(body.comprovante, 'comprovante');
+      }
+      comprovanteNome = nomePdfSeguro(body.comprovante_nome || 'comprovante');
+    }
+    try {
+      const r = await registrarPagamento(db, contaId, { ...body, comprovante_arquivo: comprovanteArquivo, comprovante_nome: comprovanteNome }, escopo);
+      if (!r) throw new HttpError(404, 'Conta não encontrada.');
+      responderJson(res, 201, { ok: true, pagamento: r.pagamento, conta: r.conta });
+    } catch (erro) {
+      if (comprovanteArquivo) await apagarImagem(comprovanteArquivo);
+      if (erro instanceof HttpError) throw erro;
+      throw new HttpError(400, erro.message || 'Não foi possível registrar o pagamento.');
+    }
+    return;
+  }
+
+  const desfazerMatch = caminho.match(/^\/api\/contas\/(\d+)\/pagamentos\/(\d+)$/);
+  if (desfazerMatch && metodo === 'DELETE') {
+    limitarAcao(req, limitadorAcoes, 'conta-pagamento-desfazer');
+    const r = await excluirPagamento(db, Number(desfazerMatch[1]), Number(desfazerMatch[2]), escopo);
+    if (!r) throw new HttpError(404, 'Pagamento não encontrado.');
+    if (r.comprovante_arquivo) await apagarImagem(r.comprovante_arquivo);
+    responderJson(res, 200, { ok: true, conta: r.conta });
     return;
   }
 
@@ -1038,7 +1079,8 @@ async function rotear(req, res) {
     }
     if (metodo === 'DELETE') {
       limitarAcao(req, limitadorAcoes, 'conta-apagar');
-      await excluirConta(db, id, escopo);
+      const exclusao = await excluirConta(db, id, escopo);
+      for (const arquivo of exclusao.comprovantes || []) await apagarImagem(arquivo);
       responderJson(res, 200, { ok: true });
       return;
     }

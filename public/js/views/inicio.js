@@ -1,4 +1,4 @@
-import { animarTotais, api, aiConfigurada, esc, fmtData, fmtMesCurto, fmtMesLongo, fmtMoeda, icon } from '../comum.js';
+import { animarTotais, api, aiConfigurada, esc, fmtData, fmtMesCurto, fmtMesLongo, fmtMoeda, icon, toast } from '../comum.js';
 import { estado } from '../estado.js';
 import { ligarDeslizeNotas, linhaNota, vazioNotas } from '../componentes.js';
 
@@ -128,11 +128,11 @@ function fmtDataConta(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d
 function montarContasPagar(contas) {
   const hoje = hojeISO();
   const em3 = em3diasISO();
-  const abertas = contas.filter(c => c.status === 'aberta' && c.tipo === 'pagar');
+  const abertas = contas.filter(c => (c.status === 'aberta' || c.status === 'parcial') && c.tipo === 'pagar' && Number(c.saldo ?? c.valor) > 0);
   const vencidas = abertas.filter(c => c.vencimento && c.vencimento < hoje);
   const vencendo = abertas.filter(c => c.vencimento && c.vencimento >= hoje && c.vencimento <= em3);
   const agendadas = abertas.filter(c => c.agendado_em);
-  const total = abertas.reduce((s, c) => s + Number(c.valor || 0), 0);
+  const total = abertas.reduce((s, c) => s + Number(c.saldo ?? c.valor ?? 0), 0);
 
   const alertas = [];
   if (vencidas.length) alertas.push('<span class="conta-alerta alerta-vencida">' + icon('alerta', 15) + ' ' + vencidas.length + ' vencida' + (vencidas.length > 1 ? 's' : '') + '</span>');
@@ -162,9 +162,9 @@ function montarContasPagar(contas) {
           </div>
         </div>
         <div class="conta-valor-lado">
-          <strong>${fmtMoeda(c.valor)}</strong>
+          <strong>${fmtMoeda(c.saldo ?? c.valor)}</strong>
           <div class="acoes-linha">
-            <button class="btn btn-primario btn-pequeno" type="button" data-pago="${c.id}">${icon('check', 15)} Pago</button>
+            <button class="btn btn-primario btn-pequeno" type="button" data-pago="${c.id}" data-pago-saldo="${c.saldo ?? c.valor}">${icon('check', 15)} Pago</button>
             <button class="btn btn-secundario btn-pequeno" type="button" data-agendar="${c.id}">${icon('calendario', 15)} Agendar</button>
           </div>
           <div class="agendar-form" data-agendar-form="${c.id}" hidden>
@@ -493,7 +493,20 @@ export async function renderInicio(main) {
   };
 
   main.querySelectorAll('[data-pago]').forEach(b =>
-    b.addEventListener('click', () => mudarConta(b.dataset.pago, { status: 'paga' }))
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        await api('/api/contas/' + b.dataset.pago + '/pagamentos', {
+          method: 'POST',
+          body: JSON.stringify({ valor: Number(b.dataset.pagoSaldo || 0), forma: 'outro' }),
+        });
+        toast('Pagamento registrado.');
+        await repintar();
+      } catch (erro) {
+        toast(erro.message, 'erro');
+        b.disabled = false;
+      }
+    })
   );
 
   main.querySelectorAll('[data-agendar]').forEach(b =>

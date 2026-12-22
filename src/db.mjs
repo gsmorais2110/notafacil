@@ -176,6 +176,25 @@ const MIGRACOES = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_contas_nota ON notafacil_contas (nota_id) WHERE nota_id IS NOT NULL;
   ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS agendado_em TEXT NOT NULL DEFAULT '';
   ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS pago_em TEXT NOT NULL DEFAULT '';
+  -- Código pra pagar: Pix copia e cola ou linha digitável do boleto.
+  ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS codigo_pagamento TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS codigo_tipo TEXT NOT NULL DEFAULT '';
+
+  -- Pagamentos registrados de cada conta (parcial ou total), com comprovante.
+  CREATE TABLE IF NOT EXISTS notafacil_conta_pagamentos (
+    id SERIAL PRIMARY KEY,
+    conta_id INTEGER NOT NULL,
+    empresa_id INTEGER,
+    valor DOUBLE PRECISION NOT NULL DEFAULT 0,
+    data_pagamento TEXT NOT NULL DEFAULT '',
+    forma TEXT NOT NULL DEFAULT '',
+    observacao TEXT NOT NULL DEFAULT '',
+    comprovante_arquivo TEXT NOT NULL DEFAULT '',
+    comprovante_nome TEXT NOT NULL DEFAULT '',
+    criado_em TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_conta_pag_conta ON notafacil_conta_pagamentos (conta_id);
+  CREATE INDEX IF NOT EXISTS idx_conta_pag_empresa ON notafacil_conta_pagamentos (empresa_id, data_pagamento);
 
   -- Caixa manual: abertura, lançamentos de entrada/saída e fechamento diário.
   CREATE TABLE IF NOT EXISTS notafacil_caixas (
@@ -1087,12 +1106,18 @@ export async function excluirEmpresa(db, id) {
     [id]
   );
   for (const f of fotosCaixa) rows.push({ foto_arquivo: f.foto_fechamento, thumb_arquivo: '' });
+  const { rows: comprovantes } = await db.consultar(
+    "SELECT comprovante_arquivo FROM notafacil_conta_pagamentos WHERE empresa_id = $1 AND comprovante_arquivo <> ''",
+    [id]
+  );
+  for (const f of comprovantes) rows.push({ foto_arquivo: f.comprovante_arquivo, thumb_arquivo: '' });
   await db.consultar(
     'DELETE FROM notafacil_caixa_lancamentos WHERE caixa_id IN (SELECT id FROM notafacil_caixas WHERE empresa_id = $1)',
     [id]
   );
   await db.consultar('DELETE FROM notafacil_caixas WHERE empresa_id = $1', [id]);
   await db.consultar('DELETE FROM notafacil_notas WHERE empresa_id = $1', [id]);
+  await db.consultar('DELETE FROM notafacil_conta_pagamentos WHERE empresa_id = $1', [id]);
   await db.consultar('DELETE FROM notafacil_contas WHERE empresa_id = $1', [id]);
   const { rowCount } = await db.consultar('DELETE FROM notafacil_empresas WHERE id = $1', [id]);
   return { removida: Boolean(rowCount), arquivos: rows };
@@ -1103,6 +1128,8 @@ export async function fotoPermitida(db, nome, empresaId = null) {
     `SELECT empresa_id FROM notafacil_notas WHERE foto_arquivo = $1 OR thumb_arquivo = $1 OR pdf_arquivo = $1
      UNION ALL
      SELECT empresa_id FROM notafacil_caixas WHERE foto_fechamento = $1
+     UNION ALL
+     SELECT empresa_id FROM notafacil_conta_pagamentos WHERE comprovante_arquivo = $1
      LIMIT 1`,
     [nome]
   );
@@ -1116,7 +1143,72 @@ export async function fotoPermitida(db, nome, empresaId = null) {
 // ---------- Contas a pagar / a receber (por CNPJ) ----------
 
 export const CONTAS_TIPOS = ['pagar', 'receber'];
-export const CONTAS_STATUS = ['aberta', 'paga', 'recebida', 'cancelada'];
+export const CONTAS_STATUS = ['aberta', 'parcial', 'paga', 'recebida', 'cancelada'];
+export const PAGAMENTO_FORMAS = ['pix', 'boleto', 'cartao', 'dinheiro', 'transferencia', 'outro'];
+
+function roundCentavos(valor) {
+  return Math.round((Number(valor) || 0) * 100) / 100;
+}
+
+// Código pra pagar: detecta Pix copia e cola (começa com 000201) ou linha
+// digitável de boleto (47/48 dígitos). Validação leve: nunca bloqueia salvar.
+export function detectarCodigoPagamento(codigo) {
+  const bruto = String(codigo ?? '').trim();
+  if (!bruto) return { codigo: '', tipo: '' };
+  const digitos = bruto.replace(/\D/g, '');
+  if (/^000201/.test(bruto.replace(/\s/g, ''))) return { codigo: bruto.replace(/\s/g, ''), tipo: 'pix' };
+  if (/^[\d.\s-]+$/.test(bruto) && (digitos.length === 47 || digitos.length === 48)) {
+    return { codigo: digitos, tipo: 'boleto' };
+  }
+  return { codigo: bruto.slice(0, 600), tipo: '' };
+}
+
+function pagamentoDaLinha(linha) {
+  const arquivo = linha.comprovante_arquivo || '';
+  return {
+    id: numero(linha.id),
+    conta_id: numero(linha.conta_id),
+    valor: roundCentavos(linha.valor),
+    data_pagamento: linha.data_pagamento || '',
+    forma: PAGAMENTO_FORMAS.includes(linha.forma) ? linha.forma : 'outro',
+    observacao: linha.observacao || '',
+    comprovante_arquivo: arquivo,
+    comprovante_nome: linha.comprovante_nome || '',
+    comprovante_url: arquivo
+      ? arquivo.toLowerCase().endsWith('.pdf')
+        ? `/arquivos/${encodeURIComponent(arquivo)}`
+        : `/fotos/${encodeURIComponent(arquivo)}`
+      : '',
+    criado_em: linha.criado_em,
+  };
+}
+
+async function pagamentosDasContas(db, contaIds) {
+  const mapa = new Map();
+  if (!contaIds.length) return mapa;
+  const { rows } = await db.consultar(
+    'SELECT * FROM notafacil_conta_pagamentos WHERE conta_id = ANY($1::int[]) ORDER BY data_pagamento ASC, id ASC',
+    [contaIds]
+  );
+  for (const linha of rows) {
+    const p = pagamentoDaLinha(linha);
+    if (!mapa.has(p.conta_id)) mapa.set(p.conta_id, []);
+    mapa.get(p.conta_id).push(p);
+  }
+  return mapa;
+}
+
+// Preenche pago/saldo/pagamentos. Conta quitada pelo Quitar antigo (sem
+// registro de pagamento) conta como paga por inteiro.
+function completarConta(conta, pagamentos = []) {
+  const pagoRegistrado = roundCentavos(pagamentos.reduce((s, p) => s + p.valor, 0));
+  const quitadaLegado = !pagamentos.length && (conta.status === 'paga' || conta.status === 'recebida');
+  const pago = quitadaLegado ? roundCentavos(conta.valor) : pagoRegistrado;
+  conta.pagamentos = pagamentos;
+  conta.pago = pago;
+  conta.saldo = roundCentavos(Math.max(0, conta.valor - pago));
+  return conta;
+}
 
 function soDigitos(valor, max = 30) {
   return String(valor ?? '').replace(/\D/g, '').slice(0, max);
@@ -1142,6 +1234,8 @@ function contaDaLinha(linha) {
     emissao: linha.emissao || '',
     agendado_em: linha.agendado_em || '',
     pago_em: linha.pago_em || '',
+    codigo_pagamento: linha.codigo_pagamento || '',
+    codigo_tipo: linha.codigo_tipo || '',
     criado_em: linha.criado_em,
     atualizado_em: linha.atualizado_em,
   };
@@ -1200,13 +1294,16 @@ export async function listarContas(db, filtros = {}, empresaId = null) {
   );
 
   const contas = rows.map(contaDaLinha);
+  const pagamentos = await pagamentosDasContas(db, contas.map((c) => c.id));
+  for (const c of contas) completarConta(c, pagamentos.get(c.id) || []);
   const hoje = hojeBrasilISO();
-  const abertas = contas.filter((c) => c.status === 'aberta');
+  // Em aberto = aberta ou parcial com saldo; resumo soma só o saldo restante.
+  const abertas = contas.filter((c) => (c.status === 'aberta' || c.status === 'parcial') && c.saldo > 0);
   const resumo = {
     total: contas.length,
     abertas: abertas.length,
-    aPagar: Math.round(abertas.filter((c) => c.tipo === 'pagar').reduce((s, c) => s + c.valor, 0) * 100) / 100,
-    aReceber: Math.round(abertas.filter((c) => c.tipo === 'receber').reduce((s, c) => s + c.valor, 0) * 100) / 100,
+    aPagar: roundCentavos(abertas.filter((c) => c.tipo === 'pagar').reduce((s, c) => s + c.saldo, 0)),
+    aReceber: roundCentavos(abertas.filter((c) => c.tipo === 'receber').reduce((s, c) => s + c.saldo, 0)),
     vencidas: abertas.filter((c) => c.vencimento && c.vencimento < hoje).length,
   };
   return { contas, resumo };
@@ -1217,7 +1314,10 @@ export async function obterConta(db, id, empresaId = null) {
   const params = [id];
   escopoConta(condicoes, params, empresaId);
   const { rows } = await db.consultar(`SELECT * FROM notafacil_contas WHERE ${condicoes.join(' AND ')}`, params);
-  return rows[0] ? contaDaLinha(rows[0]) : null;
+  if (!rows[0]) return null;
+  const conta = contaDaLinha(rows[0]);
+  const pagamentos = await pagamentosDasContas(db, [conta.id]);
+  return completarConta(conta, pagamentos.get(conta.id) || []);
 }
 
 export async function criarConta(db, entrada, empresaId = null, cnpjPadrao = '') {
@@ -1228,11 +1328,12 @@ export async function criarConta(db, entrada, empresaId = null, cnpjPadrao = '')
   const pagoEm = status === 'paga' || status === 'recebida'
     ? (safeData(entrada?.pago_em) || hojeBrasilISO())
     : '';
+  const codigo = detectarCodigoPagamento(entrada?.codigo_pagamento);
 
   const { rows } = await db.consultar(
     `INSERT INTO notafacil_contas
-      (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, pago_em, criado_em, atualizado_em)
-     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,\$13,\$13)
+      (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, pago_em, codigo_pagamento, codigo_tipo, criado_em, atualizado_em)
+     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,\$13,\$14,\$15,\$15)
      RETURNING *`,
     [
       empresaId ?? null,
@@ -1247,10 +1348,12 @@ export async function criarConta(db, entrada, empresaId = null, cnpjPadrao = '')
       safeData(entrada?.vencimento),
       safeData(entrada?.emissao),
       pagoEm,
+      codigo.codigo,
+      codigo.tipo,
       agora,
     ]
   );
-  return contaDaLinha(rows[0]);
+  return completarConta(contaDaLinha(rows[0]), []);
 }
 
 function safeData(valor) {
@@ -1263,7 +1366,7 @@ export async function atualizarConta(db, id, entrada, empresaId = null) {
   if (!atual) return null;
 
   const tipo = CONTAS_TIPOS.includes(entrada?.tipo) ? entrada.tipo : atual.tipo;
-  const status = CONTAS_STATUS.includes(entrada?.status) ? entrada.status : atual.status;
+  let status = CONTAS_STATUS.includes(entrada?.status) ? entrada.status : atual.status;
   const valor = entrada?.valor !== undefined && Number.isFinite(Number(entrada.valor)) ? numero(entrada.valor) : atual.valor;
   const cnpj = entrada?.cnpj !== undefined ? soDigitos(entrada.cnpj) : atual.cnpj;
   const contraparte = entrada?.contraparte !== undefined ? textoCurto(entrada.contraparte, 200) : atual.contraparte;
@@ -1273,10 +1376,22 @@ export async function atualizarConta(db, id, entrada, empresaId = null) {
   const emissao = entrada?.emissao !== undefined ? safeData(entrada.emissao) : atual.emissao;
   const agendadoEm = entrada?.agendado_em !== undefined ? safeData(entrada.agendado_em) : (atual.agendado_em || '');
   let pagoEm = entrada?.pago_em !== undefined ? safeData(entrada.pago_em) : (atual.pago_em || '');
-  if (status === 'paga' || status === 'recebida') {
+  const codigo = entrada?.codigo_pagamento !== undefined
+    ? detectarCodigoPagamento(entrada.codigo_pagamento)
+    : { codigo: atual.codigo_pagamento || '', tipo: atual.codigo_tipo || '' };
+  // Com pagamentos registrados, a situação vem do saldo (parcial/quitada);
+  // reabrir/quitar manual só vale pra conta sem registro (legado).
+  if ((atual.pagamentos || []).length && status !== 'cancelada') {
+    const pago = roundCentavos(atual.pagamentos.reduce((soma, pg) => soma + pg.valor, 0));
+    status = pago >= roundCentavos(valor) - 0.005 ? (tipo === 'receber' ? 'recebida' : 'paga') : 'parcial';
+    pagoEm = status === 'paga' || status === 'recebida'
+      ? (atual.pagamentos[atual.pagamentos.length - 1]?.data_pagamento || pagoEm || hojeBrasilISO())
+      : '';
+  } else if (status === 'paga' || status === 'recebida') {
     if (!pagoEm) pagoEm = hojeBrasilISO();
   } else {
     pagoEm = '';
+    if (status === 'parcial') status = 'aberta';
   }
 
   const condicoes = ['id = \$1'];
@@ -1288,19 +1403,94 @@ export async function atualizarConta(db, id, entrada, empresaId = null) {
        SET tipo=\$${params.length + 1}, status=\$${params.length + 2}, cnpj=\$${params.length + 3},
            contraparte=\$${params.length + 4}, contraparte_cnpj=\$${params.length + 5}, descricao=\$${params.length + 6},
            valor=\$${params.length + 7}, vencimento=\$${params.length + 8}, emissao=\$${params.length + 9}, agendado_em=\$${params.length + 10},
-           pago_em=\$${params.length + 11}, atualizado_em=\$${params.length + 12}
+           pago_em=\$${params.length + 11}, codigo_pagamento=\$${params.length + 12}, codigo_tipo=\$${params.length + 13}, atualizado_em=\$${params.length + 14}
      WHERE ${condicoes.join(' AND ')} RETURNING *`,
-    [...params, tipo, status, cnpj, contraparte, contraparteCnpj, descricao, valor, vencimento, emissao, agendadoEm, pagoEm, agoraISO()]
+    [...params, tipo, status, cnpj, contraparte, contraparteCnpj, descricao, valor, vencimento, emissao, agendadoEm, pagoEm, codigo.codigo, codigo.tipo, agoraISO()]
   );
-  return rows[0] ? contaDaLinha(rows[0]) : null;
+  return rows[0] ? completarConta(contaDaLinha(rows[0]), atual.pagamentos || []) : null;
+}
+
+// Recalcula status/pago_em da conta a partir dos pagamentos registrados.
+async function recalcularConta(db, contaId) {
+  const { rows } = await db.consultar('SELECT * FROM notafacil_contas WHERE id = \$1', [contaId]);
+  if (!rows[0]) return null;
+  const conta = contaDaLinha(rows[0]);
+  const pagamentos = (await pagamentosDasContas(db, [contaId])).get(contaId) || [];
+  const pago = roundCentavos(pagamentos.reduce((soma, pg) => soma + pg.valor, 0));
+  let status = conta.status;
+  let pagoEm = conta.pago_em || '';
+  if (status !== 'cancelada') {
+    if (!pagamentos.length) {
+      if (status === 'parcial') status = 'aberta';
+      if (status !== 'paga' && status !== 'recebida') pagoEm = '';
+    } else if (pago >= roundCentavos(conta.valor) - 0.005) {
+      status = conta.tipo === 'receber' ? 'recebida' : 'paga';
+      pagoEm = pagamentos[pagamentos.length - 1].data_pagamento || hojeBrasilISO();
+    } else {
+      status = 'parcial';
+      pagoEm = '';
+    }
+  }
+  await db.consultar(
+    'UPDATE notafacil_contas SET status = \$1, pago_em = \$2, atualizado_em = \$3 WHERE id = \$4',
+    [status, pagoEm, agoraISO(), contaId]
+  );
+  conta.status = status;
+  conta.pago_em = pagoEm;
+  return completarConta(conta, pagamentos);
+}
+
+export async function registrarPagamento(db, contaId, entrada, empresaId = null) {
+  const conta = await obterConta(db, contaId, empresaId);
+  if (!conta) return null;
+  if (conta.status === 'cancelada') throw new Error('Esta conta está cancelada.');
+  const valor = roundCentavos(entrada?.valor);
+  if (!(valor > 0)) throw new Error('Informe um valor de pagamento maior que zero.');
+  if (valor > conta.saldo + 0.005) {
+    throw new Error('O valor é maior que o saldo em aberto desta conta.');
+  }
+  const forma = PAGAMENTO_FORMAS.includes(entrada?.forma) ? entrada.forma : 'outro';
+  const data = safeData(entrada?.data_pagamento) || hojeBrasilISO();
+  const { rows } = await db.consultar(
+    `INSERT INTO notafacil_conta_pagamentos
+      (conta_id, empresa_id, valor, data_pagamento, forma, observacao, comprovante_arquivo, comprovante_nome, criado_em)
+     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9) RETURNING *`,
+    [
+      conta.id,
+      conta.empresa_id,
+      valor,
+      data,
+      forma,
+      textoCurto(entrada?.observacao, 500),
+      textoCurto(entrada?.comprovante_arquivo, 200),
+      textoCurto(entrada?.comprovante_nome, 200),
+      agoraISO(),
+    ]
+  );
+  const atualizada = await recalcularConta(db, conta.id);
+  return { pagamento: pagamentoDaLinha(rows[0]), conta: atualizada };
+}
+
+export async function excluirPagamento(db, contaId, pagamentoId, empresaId = null) {
+  const conta = await obterConta(db, contaId, empresaId);
+  if (!conta) return null;
+  const alvo = (conta.pagamentos || []).find((pg) => pg.id === Number(pagamentoId));
+  if (!alvo) return null;
+  await db.consultar('DELETE FROM notafacil_conta_pagamentos WHERE id = \$1 AND conta_id = \$2', [alvo.id, conta.id]);
+  const atualizada = await recalcularConta(db, conta.id);
+  return { conta: atualizada, comprovante_arquivo: alvo.comprovante_arquivo || '' };
 }
 
 export async function excluirConta(db, id, empresaId = null) {
+  const conta = await obterConta(db, id, empresaId);
+  if (!conta) return { excluida: false, comprovantes: [] };
+  const comprovantes = (conta.pagamentos || []).map((pg) => pg.comprovante_arquivo).filter(Boolean);
+  await db.consultar('DELETE FROM notafacil_conta_pagamentos WHERE conta_id = \$1', [conta.id]);
   const condicoes = ['id = \$1'];
   const params = [id];
   escopoConta(condicoes, params, empresaId);
   const { rowCount } = await db.consultar(`DELETE FROM notafacil_contas WHERE ${condicoes.join(' AND ')}`, params);
-  return Boolean(rowCount);
+  return { excluida: Boolean(rowCount), comprovantes };
 }
 
 // "Puxa as notas": cria contas a pagar a partir das notas do CNPJ/empresa
@@ -1393,6 +1583,7 @@ export async function criarContaDaNotaIA(db, nota, empresaId = null, cnpj = '') 
       valor: numero(nota?.valor ?? nota?.valor_total, 0),
       vencimento,
       emissao,
+      codigo_pagamento: nota?.codigo_pagamento || '',
       nota_id: notaId,
     },
     empresaId,
@@ -1562,10 +1753,20 @@ export async function resumoCaixa(db, caixa) {
         ORDER BY n.id DESC`,
       [caixa.empresa_id, dataRef]
     ),
+    // Pagamentos registrados no dia + contas quitadas pelo Quitar antigo
+    // (sem registro) com pago_em no dia. Sem dupla contagem: conta com
+    // pagamento registrado entra só pelos pagamentos.
     db.consultar(
-      `SELECT * FROM notafacil_contas
-        WHERE empresa_id = \$1 AND status IN ('paga','recebida')
-          AND substr(pago_em, 1, 10) = \$2
+      `SELECT c.*, pg.valor AS valor_pago_dia, pg.forma AS forma_pagamento_dia
+         FROM notafacil_conta_pagamentos pg
+         JOIN notafacil_contas c ON c.id = pg.conta_id
+        WHERE pg.empresa_id = \$1 AND pg.data_pagamento = \$2
+       UNION ALL
+       SELECT c.*, c.valor AS valor_pago_dia, '' AS forma_pagamento_dia
+         FROM notafacil_contas c
+        WHERE c.empresa_id = \$1 AND c.status IN ('paga','recebida')
+          AND substr(c.pago_em, 1, 10) = \$2
+          AND NOT EXISTS (SELECT 1 FROM notafacil_conta_pagamentos pg WHERE pg.conta_id = c.id)
         ORDER BY id DESC`,
       [caixa.empresa_id, dataRef]
     ),
@@ -1582,7 +1783,12 @@ export async function resumoCaixa(db, caixa) {
     tem_conta: Boolean(linha.tem_conta),
   }));
 
-  const contas = contasRes.rows.map(contaDaLinha);
+  const contas = contasRes.rows.map((linha) => {
+    const c = contaDaLinha(linha);
+    c.valor = roundCentavos(linha.valor_pago_dia); // valor que entrou/saiu no dia
+    c.forma_pagamento_dia = linha.forma_pagamento_dia || '';
+    return c;
+  });
   const contasPagas = contas.filter((c) => c.tipo === 'pagar');
   const contasRecebidas = contas.filter((c) => c.tipo === 'receber');
 

@@ -17,8 +17,8 @@ let pdfjsPromise = null;
 
 function carregarPdfjs() {
   if (!pdfjsPromise) {
-    pdfjsPromise = import('/vendor/pdf.min.mjs?v=2.1.0').then((pdfjs) => {
-      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.mjs?v=2.1.0';
+    pdfjsPromise = import('/vendor/pdf.min.mjs?v=2.2.0').then((pdfjs) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.mjs?v=2.2.0';
       return pdfjs;
     });
     // Falha de rede não pode travar as próximas tentativas.
