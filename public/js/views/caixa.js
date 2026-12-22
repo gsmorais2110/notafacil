@@ -122,31 +122,6 @@ function textoResumo({ titulo, dataReferencia, resumo, notas, contado = null, ob
   return linhas.join('\n');
 }
 
-async function copiarTexto(texto) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(texto);
-      return true;
-    }
-    throw new Error('clipboard indisponível');
-  } catch {
-    try {
-      const area = document.createElement('textarea');
-      area.value = texto;
-      area.setAttribute('readonly', '');
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      const ok = document.execCommand('copy');
-      area.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
-
 function tagTipo(tipo) {
   return tipo === 'receber' ? 'A receber' : 'A pagar';
 }

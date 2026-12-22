@@ -246,7 +246,16 @@ ${estado.admin ? `<section class="card config-secao">
     if (!restaurar) return;
     try {
       await salvar(false);
-      await botaoCheck(botao, 'Salvo');
+      // salvar() redesenha a tela: o check vai no botão novo e depois
+      // ele volta ao normal pra poder salvar de novo.
+      const novo = main.querySelector('[data-salvar-config]');
+      if (novo) {
+        const original = novo.innerHTML;
+        await botaoCheck(novo, 'Salvo');
+        novo.disabled = false;
+        novo.classList.remove('btn-sucesso');
+        novo.innerHTML = original;
+      }
     } catch (erro) {
       toast(erro.message, 'erro');
       tremer(botao);
