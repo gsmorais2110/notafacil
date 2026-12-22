@@ -1742,3 +1742,47 @@
   .escanear-espaco-largo { display: none; }
   .escanear-barra-baixo { justify-content: space-between; }
 }
+
+/* Escanear: identificando, pergunta nota/conta e correção */
+.escanear-identificando,
+.escanear-pergunta {
+  position: relative;
+  z-index: 2;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 20px 20px calc(24px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(11, 21, 16, 0.92) 32%);
+  font-size: 1rem;
+}
+.escanear-identificando strong,
+.escanear-pergunta strong { font-size: 1.125rem; }
+.escanear-pergunta span { opacity: 0.85; font-size: 0.9375rem; }
+.escanear-escolha {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: min(480px, 100%);
+  margin-top: 10px;
+}
+.escanear-escolha .btn-grande,
+.btn-grande {
+  min-height: 60px;
+  font-size: 1.0625rem;
+  justify-content: center;
+}
+.escanear-pergunta .btn-fantasma { color: #fffdf7; min-height: 48px; }
+.aviso-identificado {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  background: var(--acento-claro);
+  border-color: var(--linha-forte);
+  color: var(--acento-texto);
+  margin-bottom: 14px;
+}
+.aviso-identificado-acoes { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.aviso-identificado .btn { min-height: 44px; }

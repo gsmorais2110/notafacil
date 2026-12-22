@@ -2,6 +2,8 @@
 // Aceita valores como vieram da IA (texto, numeros, datas em formatos variados)
 // e devolve um objeto consistente para gravar no banco.
 
+import { detectarCodigoPagamento } from './codigo-pagamento.mjs';
+
 export function limparTexto(valor, max = 500) {
   if (valor === null || valor === undefined) return '';
   return String(valor).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -22,7 +24,7 @@ export const CATEGORIAS = [
 ];
 
 // Tipos de documento válidos.
-export const TIPOS_DOCUMENTO = ['NFC-e', 'NF-e', 'Cupom fiscal', 'Recibo', 'Outro'];
+export const TIPOS_DOCUMENTO = ['NFC-e', 'NF-e', 'Cupom fiscal', 'Recibo', 'Boleto', 'Fatura', 'Conta de consumo', 'Outro'];
 
 function semAcento(s) {
   return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -67,6 +69,9 @@ export function normalizarTipoDocumento(valor) {
   if (alvo.includes('nfe') || alvo.includes('nf-e') || alvo.includes('danfe') || alvo.includes('nota fiscal eletronica')) return 'NF-e';
   if (alvo.includes('cupom')) return 'Cupom fiscal';
   if (alvo.includes('recibo') || alvo.includes('receipt')) return 'Recibo';
+  if (alvo.includes('boleto')) return 'Boleto';
+  if (alvo.includes('fatura') || alvo.includes('cartao de credito')) return 'Fatura';
+  if (alvo.includes('conta de') || alvo.includes('consumo') || alvo.includes('energia') || alvo.includes('agua') || alvo.includes('telefone') || alvo.includes('internet')) return 'Conta de consumo';
   return 'Outro';
 }
 
@@ -191,6 +196,41 @@ export function normalizarBusca(texto) {
     .trim();
 }
 
+// Nota ou conta? A IA classifica na mesma leitura, mas sinais fortes do
+// documento vencem o chute: linha digitável/beneficiário/vencimento é
+// conta; itens/chave de acesso/tipo fiscal é nota. DANFE com duplicata
+// continua nota (a conta sai pelo Puxar das notas). Sem sinal claro,
+// 'ambiguo' — a tela pergunta em vez de chutar.
+export function classificarDocumento(nota, classificacaoIA = '') {
+  let notaPontos = 0;
+  let contaPontos = 0;
+  const tipo = nota?.tipo_documento || '';
+  const itens = Array.isArray(nota?.itens) ? nota.itens.length : 0;
+  const chave = String(nota?.chave_acesso || '').replace(/\D/g, '');
+  const codigo = detectarCodigoPagamento(nota?.codigo_pagamento || '');
+
+  if (['NFC-e', 'NF-e', 'Cupom fiscal'].includes(tipo)) notaPontos += 3;
+  if (['Boleto', 'Fatura', 'Conta de consumo'].includes(tipo)) contaPontos += 4;
+  if (chave.length === 44) notaPontos += 4;
+  if (itens >= 2) notaPontos += 3;
+  else if (itens === 1) notaPontos += 2;
+  if (Number(nota?.tributos?.total) > 0) notaPontos += 1;
+
+  if (codigo.tipo === 'boleto') contaPontos += 5;
+  if (codigo.tipo === 'pix') contaPontos += 2;
+  if (nota?.vencimento) contaPontos += 2;
+  if (Array.isArray(nota?.duplicatas) && nota.duplicatas.length) contaPontos += 2;
+  if (!itens && (nota?.vencimento || codigo.codigo)) contaPontos += 1;
+
+  const ia = semAcento(classificacaoIA || nota?.classificacao || '');
+  if (ia === 'nota') notaPontos += 3;
+  else if (ia === 'conta') contaPontos += 3;
+
+  const diferenca = notaPontos - contaPontos;
+  const classificacao = diferenca >= 3 ? 'nota' : diferenca <= -3 ? 'conta' : 'ambiguo';
+  return { classificacao, notaPontos, contaPontos };
+}
+
 export function normalizarNota(entrada = {}, opcoes = {}) {
   const e = entrada && typeof entrada === 'object' ? entrada : {};
   const alertas = Array.isArray(e.alertas)
@@ -305,15 +345,19 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
   if (!vencimento && duplicatas.length) vencimento = duplicatas[0].vencimento || '';
 
   // Código pra pagar (linha digitável ou Pix copia e cola), sem inventar.
-  let codigoPagamento = limparTexto(e.codigo_pagamento ?? e.linha_digitavel ?? e.pix_copia_e_cola, 600).replace(/\s/g, '');
-  const digitosCodigo = codigoPagamento.replace(/\D/g, '');
-  if (/^[\d.-]+$/.test(codigoPagamento) && (digitosCodigo.length === 47 || digitosCodigo.length === 48)) {
-    codigoPagamento = digitosCodigo;
-  } else if (!codigoPagamento.startsWith('000201')) {
-    codigoPagamento = '';
+  // Pix só fica se passar na estrutura EMV + CRC; inválido sai com alerta.
+  const codigoBruto = limparTexto(
+    e.codigo_pagamento ?? e.linha_digitavel ?? e.pix_copia_e_cola,
+    600
+  );
+  const codigoDetectado = detectarCodigoPagamento(codigoBruto);
+  let codigoPagamento = codigoDetectado.codigo;
+  if (codigoBruto && !codigoPagamento && codigoDetectado.motivo) {
+    alertas.push('Confira o Pix: o código lido não passou na conferência e não foi salvo.');
   }
+  if (codigoPagamento && !codigoDetectado.tipo) codigoPagamento = '';
 
-  return {
+  const resultado = {
     tipo_documento: normalizarTipoDocumento(e.tipo_documento ?? e.tipo),
     emitente_nome: limparTexto(e.emitente_nome ?? emitente.nome, 200),
     emitente_cnpj: limparTexto(
@@ -330,6 +374,7 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     observacoes: limparTexto(e.observacoes ?? e.observacao, 2000),
     vencimento,
     codigo_pagamento: codigoPagamento,
+    codigo_tipo: codigoPagamento ? codigoDetectado.tipo : '',
     destinatario_cnpj: destinatarioCnpj,
     destinatario_nome: destinatarioNome,
     duplicatas,
@@ -338,6 +383,8 @@ export function normalizarNota(entrada = {}, opcoes = {}) {
     alertas,
     conferida,
   };
+  resultado.classificacao = classificarDocumento(resultado, e.classificacao).classificacao;
+  return resultado;
 }
 
 export function montarBusca(nota) {

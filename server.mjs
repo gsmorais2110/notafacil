@@ -41,6 +41,7 @@ import {
   excluirPagamento,
   importarContasDasNotas,
   criarContaDaNotaIA,
+  definirCodigoConta,
   caixaAberto,
   obterCaixa,
   listarCaixas,
@@ -53,6 +54,7 @@ import {
   hojeBrasilISO,
 } from './src/db.mjs';
 import { normalizarNota, normalizarBusca } from './src/normalizar.mjs';
+import { escolherCodigoPagamento } from './src/codigo-pagamento.mjs';
 import {
   PRESETS,
   configIA,
@@ -94,7 +96,7 @@ try {
 const PUBLICO = path.join(AQUI, 'public');
 const PORTA = Number(process.env.PORT || 3210);
 const HOST = process.env.HOST || process.env.IP || '0.0.0.0';
-const VERSAO = '2.2.0';
+const VERSAO = '2.3.0';
 
 const db = await abrirBanco();
 const limitadorLogin = criarLimitador();
@@ -984,6 +986,9 @@ async function rotear(req, res) {
       const alvo = await obterNota(db, Number(body.nota_id), escopo);
       if (!alvo) throw new HttpError(404, 'Nota não encontrada.');
       nota = alvo; // ja tem vencimento/destinatario reconhecidos
+    } else if (body?.nota_extraida && typeof body.nota_extraida === 'object') {
+      // Leitura já feita no Escanear: não chama a IA de novo.
+      nota = normalizarNota(body.nota_extraida, { origem: 'ia' });
     } else if (
       (typeof body?.imagem === 'string' && body.imagem) ||
       (typeof body?.texto_pdf === 'string' && body.texto_pdf.trim()) ||
@@ -998,20 +1003,112 @@ async function rotear(req, res) {
       throw new HttpError(400, 'Envie uma foto, um PDF ou o id de uma nota.');
     }
 
-    const r = await criarContaDaNotaIA(db, nota, req.escopo ?? null, cnpj);
-    responderJson(res, r.jaExistia ? 200 : 201, {
-      ok: true,
-      ja_existia: r.jaExistia,
-      contas: r.contas,
-      reconhecido: {
-        vencimento: nota.vencimento || '',
-        duplicatas: nota.duplicatas || [],
-        destinatario_cnpj: nota.destinatario_cnpj || '',
-        destinatario_nome: nota.destinatario_nome || '',
-        emitente_cnpj: nota.emitente_cnpj || '',
-        codigo_pagamento: nota.codigo_pagamento || '',
-      },
+    // QR decodificado no aparelho é exato e vence o código lido pela IA.
+    const escolhido = escolherCodigoPagamento({
+      qr: body?.codigo_qr || '',
+      ia: nota.codigo_pagamento || '',
     });
+    nota = { ...nota, codigo_pagamento: escolhido.codigo };
+
+    // Foto/PDF do boleto fica como documento da conta.
+    let documentoArquivo = '';
+    if (typeof body?.documento === 'string' && body.documento) {
+      documentoArquivo = body.documento.startsWith('data:application/pdf')
+        ? await salvarPdf(body.documento, 'conta-doc')
+        : await salvarImagem(body.documento, 'conta-doc');
+      nota = {
+        ...nota,
+        documento_arquivo: documentoArquivo,
+        documento_nome: nomePdfSeguro(body.documento_nome || 'boleto'),
+      };
+    }
+
+    try {
+      const r = await criarContaDaNotaIA(db, nota, req.escopo ?? null, cnpj);
+      if (documentoArquivo && !r.documentoAproveitado) {
+        await apagarImagem(documentoArquivo);
+      }
+      responderJson(res, r.jaExistia ? 200 : 201, {
+        ok: true,
+        ja_existia: r.jaExistia,
+        contas: r.contas,
+        aviso_codigo: escolhido.aviso || '',
+        reconhecido: {
+          vencimento: nota.vencimento || '',
+          duplicatas: nota.duplicatas || [],
+          destinatario_cnpj: nota.destinatario_cnpj || '',
+          destinatario_nome: nota.destinatario_nome || '',
+          emitente_cnpj: nota.emitente_cnpj || '',
+          codigo_pagamento: escolhido.codigo || '',
+          codigo_origem: escolhido.origem || '',
+          codigo_tipo: escolhido.tipo || '',
+          classificacao: nota.classificacao || '',
+        },
+      });
+    } catch (erro) {
+      if (documentoArquivo) await apagarImagem(documentoArquivo).catch(() => {});
+      throw erro;
+    }
+    return;
+  }
+
+  // Buscar código: anexa foto/PDF do boleto numa conta sem código.
+  // QR decodificado no aparelho resolve sem IA; sem QR, a IA lê a linha
+  // digitável/Pix impresso. Não sobrescreve código existente sem confirmar.
+  const buscarCodigoMatch = caminho.match(/^\/api\/contas\/(\d+)\/codigo$/);
+  if (buscarCodigoMatch && metodo === 'POST') {
+    limitarAcao(req, limitadorIA, 'conta-buscar-codigo');
+    const body = await lerJson(req);
+    const contaId = Number(buscarCodigoMatch[1]);
+    const existente = await obterConta(db, contaId, escopo);
+    if (!existente) throw new HttpError(404, 'Conta não encontrada.');
+
+    let escolhido = escolherCodigoPagamento({ qr: body?.codigo_qr || '', ia: '' });
+    if (!escolhido.codigo) {
+      const temDocumento =
+        (typeof body?.imagem === 'string' && body.imagem) ||
+        (typeof body?.texto_pdf === 'string' && body.texto_pdf.trim()) ||
+        (Array.isArray(body?.imagens) && body.imagens.length);
+      if (!temDocumento) {
+        throw new HttpError(
+          422,
+          escolhido.aviso ||
+            'Não achei QR Pix neste arquivo. Anexe a foto ou o PDF do boleto inteiro.'
+        );
+      }
+      const resultado = await extrairNota(await configIA(db), {
+        texto: body.texto_pdf,
+        imagens: Array.isArray(body.imagens) ? body.imagens : body.imagem ? [body.imagem] : [],
+      });
+      escolhido = escolherCodigoPagamento({
+        qr: body?.codigo_qr || '',
+        ia: resultado.nota.codigo_pagamento || '',
+      });
+    }
+    if (!escolhido.codigo) {
+      throw new HttpError(
+        422,
+        escolhido.aviso ||
+          'Não achei código de pagamento neste documento. Confira se é o boleto inteiro, com o QR ou a linha digitável visíveis.'
+      );
+    }
+    try {
+      const conta = await definirCodigoConta(db, contaId, escolhido.codigo, escopo, {
+        sobrescrever: body?.sobrescrever === true,
+      });
+      responderJson(res, 200, {
+        ok: true,
+        conta,
+        codigo_origem: escolhido.origem,
+        aviso_codigo: escolhido.aviso || '',
+      });
+    } catch (erro) {
+      if (erro?.codigo === 'codigo-existente') {
+        throw new HttpError(409, erro.message, { conta: erro.conta });
+      }
+      if (erro?.codigo === 'codigo-invalido') throw new HttpError(422, erro.message);
+      throw erro;
+    }
     return;
   }
 
@@ -1454,7 +1551,17 @@ async function rotear(req, res) {
         texto: body.texto_pdf,
         imagens: Array.isArray(body.imagens) ? body.imagens : body.imagem ? [body.imagem] : [],
       });
-      responderJson(res, 200, { ok: true, ...resultado });
+      const escolhido = escolherCodigoPagamento({
+        qr: body.codigo_qr || '',
+        ia: resultado.nota.codigo_pagamento || '',
+      });
+      resultado.nota = { ...resultado.nota, codigo_pagamento: escolhido.codigo };
+      responderJson(res, 200, {
+        ok: true,
+        ...resultado,
+        codigo_origem: escolhido.origem,
+        aviso_codigo: escolhido.aviso || '',
+      });
     } catch (erro) {
       if (erro instanceof HttpError) throw erro;
       const status = Number(erro?.status) || 502;

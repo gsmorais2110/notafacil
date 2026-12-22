@@ -2420,3 +2420,6 @@ button, [role="button"], .chip, .menu-botao, .sidebar-fechar, .btn, .btn-icone, 
   .modal-pagamento .modal-acoes { flex-direction: column-reverse; }
   .modal-pagamento .modal-acoes .btn { width: 100%; }
 }
+.aviso-identificado { align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--acento-claro); border-color: var(--linha-forte); color: var(--acento-texto); margin-bottom: 14px; }
+.aviso-identificado-acoes { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.aviso-identificado .btn { min-height: 44px; }

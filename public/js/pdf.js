@@ -6,6 +6,8 @@
 // é renderizado em páginas e vai pelo caminho de visão, igual à foto.
 // A primeira página renderizada vira a prévia/foto da nota em qualquer caso.
 
+import { decodificarQrCanvas, juntarQr } from './qr.js';
+
 export const PDF_MAX_BYTES = 15 * 1024 * 1024;
 const MAX_PAGINAS_TEXTO = 10;
 const MAX_PAGINAS_IMAGEM = 5;
@@ -17,8 +19,8 @@ let pdfjsPromise = null;
 
 function carregarPdfjs() {
   if (!pdfjsPromise) {
-    pdfjsPromise = import('/vendor/pdf.min.mjs?v=2.2.0').then((pdfjs) => {
-      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.mjs?v=2.2.0';
+    pdfjsPromise = import('/vendor/pdf.min.mjs?v=2.3.0').then((pdfjs) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.mjs?v=2.3.0';
       return pdfjs;
     });
     // Falha de rede não pode travar as próximas tentativas.
@@ -160,34 +162,31 @@ export async function prepararPdf(arquivo) {
       .trim();
     const temTexto = texto.replace(/\s/g, '').length >= MIN_CARACTERES_TEXTO;
 
-    // Prévia da primeira página sempre (vira a foto da nota).
-    const primeira = await documento.getPage(1);
-    let previa;
-    let thumb;
-    try {
-      previa = jpeg(await renderizarPagina(primeira, 1800), 0.86);
-      thumb = jpeg(await renderizarPagina(primeira, 360), 0.72);
-    } finally {
-      primeira.cleanup();
-    }
-
-    // Sem texto: renderiza até 5 páginas para a IA enxergar.
-    let imagensIA = [];
-    if (!temTexto) {
-      const limiteImagem = Math.min(paginas, MAX_PAGINAS_IMAGEM);
-      for (let numero = 1; numero <= limiteImagem; numero += 1) {
+    // Páginas renderizadas servem à prévia, à IA (PDF escaneado) e à
+    // decodificação do QR Pix: boleto em PDF costuma ter texto embutido
+    // E o Pix só como QR desenhado, então o QR é procurado mesmo quando
+    // a leitura vai pelo texto.
+    const limiteImagem = Math.min(paginas, MAX_PAGINAS_IMAGEM);
+    let previa = '';
+    let thumb = '';
+    const imagensIA = [];
+    const resultadosQr = [];
+    for (let numero = 1; numero <= limiteImagem; numero += 1) {
+      const pagina = await documento.getPage(numero);
+      try {
+        const canvas = await renderizarPagina(pagina, 1800);
         if (numero === 1) {
-          imagensIA.push(previa);
-          continue;
+          previa = jpeg(canvas, 0.86);
+          thumb = jpeg(await renderizarPagina(pagina, 360), 0.72);
         }
-        const pagina = await documento.getPage(numero);
-        try {
-          imagensIA.push(jpeg(await renderizarPagina(pagina, 1800)));
-        } finally {
-          pagina.cleanup();
-        }
+        if (!temTexto) imagensIA.push(numero === 1 ? previa : jpeg(canvas));
+        resultadosQr.push(await decodificarQrCanvas(canvas));
+        if (resultadosQr.some((r) => r.pix)) break;
+      } finally {
+        pagina.cleanup();
       }
     }
+    const qr = juntarQr(resultadosQr);
 
     return {
       nome: String(arquivo.name || 'nota.pdf').slice(0, 200),
@@ -199,6 +198,8 @@ export async function prepararPdf(arquivo) {
       previa,
       thumb,
       paginasLidas: temTexto ? limiteTexto : Math.min(paginas, MAX_PAGINAS_IMAGEM),
+      qrPix: qr.pix,
+      qrPixInvalido: qr.pixInvalido,
     };
   } catch (erro) {
     if (erro instanceof Error && /PDF|páginas/.test(erro.message)) throw erro;

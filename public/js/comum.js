@@ -62,7 +62,7 @@ export const CATEGORIAS = [
   'Outros',
 ];
 
-export const TIPOS = ['NFC-e', 'NF-e', 'Cupom fiscal', 'Recibo', 'Outro'];
+export const TIPOS = ['NFC-e', 'NF-e', 'Cupom fiscal', 'Recibo', 'Boleto', 'Fatura', 'Conta de consumo', 'Outro'];
 
 export const FORMAS = [
   'Dinheiro',

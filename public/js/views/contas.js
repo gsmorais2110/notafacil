@@ -1,5 +1,8 @@
 import { api, esc, fmtMoeda, icon, toast } from '../comum.js';
-import { prepararPdf } from '../pdf.js';
+import { consumirAvisoContas, guardarFotoPendente } from '../foto-pendente.js';
+import { ehPdf, prepararPdf } from '../pdf.js';
+import { decodificarQrArquivo } from '../qr.js';
+import { prepararImagem } from './editor.js';
 
 const TIPOS = [
   ['pagar', 'A pagar'],
@@ -84,6 +87,7 @@ function parseValor(texto) {
 
 export async function renderContas(main) {
   const filtros = { tipo: '', status: '', busca: '', mes: '', de: '', ate: '' };
+  let avisoEscanear = consumirAvisoContas();
   let cnpjEmpresa = '';
   let empresaNome = '';
 
@@ -151,6 +155,16 @@ export async function renderContas(main) {
           </div>
         </div>
 
+        ${avisoEscanear ? `<div class="aviso aviso-identificado" role="status">
+          <div><strong>${avisoEscanear.jaExistia ? 'Essa conta já existia.' : 'Identifiquei uma conta.'}</strong>
+          ${avisoEscanear.jaExistia ? 'Não criei outra igual.' : 'Ela entrou aqui em Contas, com a foto do boleto anexada.'}
+          ${avisoEscanear.avisoCodigo ? `<br />${esc(avisoEscanear.avisoCodigo)}` : ''}</div>
+          <span class="aviso-identificado-acoes">
+            ${avisoEscanear.arquivo ? '<button class="btn btn-secundario btn-pequeno" type="button" data-era-nota>Era nota</button>' : ''}
+            <button class="btn btn-fantasma btn-pequeno" type="button" data-fechar-aviso>Entendi</button>
+          </span>
+        </div>` : ''}
+
         <section class="cards-stats">
           <div class="stat"><span class="stat-label">A pagar</span><strong>${fmtMoeda(r.aPagar)}</strong></div>
           <div class="stat"><span class="stat-label">A receber</span><strong>${fmtMoeda(r.aReceber)}</strong></div>
@@ -196,6 +210,8 @@ export async function renderContas(main) {
                 </div>
                 ${(c.pagamentos || []).length ? `<p class="conta-saldo">${c.tipo === 'receber' ? 'Recebido' : 'Pago'} <strong>${fmtMoeda(c.pago)}</strong> de ${fmtMoeda(c.valor)}${c.saldo > 0 ? ` · falta <strong>${fmtMoeda(c.saldo)}</strong>` : ''}</p>` : ''}
                 ${c.codigo_pagamento && c.saldo > 0 ? `<div class="conta-codigo"><span>${esc(codigoLabel(c))}</span><button class="btn btn-secundario btn-pequeno" type="button" data-copiar-codigo="${c.id}">${icon('copiar', 15)} Copiar código</button></div>` : ''}
+                ${!c.codigo_pagamento && c.saldo > 0 && (c.status === 'aberta' || c.status === 'parcial') ? `<div class="conta-codigo"><span>Sem código pra pagar</span><label class="btn btn-secundario btn-pequeno btn-anexar" data-buscar-codigo-rotulo="${c.id}"><input class="input-arquivo" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" data-buscar-codigo="${c.id}" aria-label="Buscar código no boleto" />${icon('busca', 15)} Buscar código</label></div>` : ''}
+                ${c.documento_url ? `<div class="conta-codigo"><span>Documento anexado</span><a class="btn btn-fantasma btn-pequeno" href="${esc(c.documento_url)}" target="_blank" rel="noopener">${icon('documento', 15)} Abrir boleto</a></div>` : ''}
                 ${(c.pagamentos || []).length ? `<details class="pag-historico"><summary>Pagamentos (${c.pagamentos.length})</summary>
                   ${c.pagamentos.map((pg) => `<div class="pag-item">
                     <span><strong>${fmtMoeda(pg.valor)}</strong> · ${fmtData(pg.data_pagamento)} · ${esc(formaLabel(pg.forma))}${pg.observacao ? ` · ${esc(pg.observacao)}` : ''}</span>
@@ -223,7 +239,111 @@ export async function renderContas(main) {
         </section>
       </div>`;
 
+    const avisarContaPuxada = (r) => {
+      const rec = r.reconhecido || {};
+      if (r.ja_existia) {
+        toast('Essa conta já existia. Não criei outra igual.');
+      } else if (rec.codigo_origem === 'qr') {
+        toast('Conta criada e Pix puxado do QR code.');
+      } else if (rec.codigo_pagamento) {
+        toast('Conta criada com código pra pagar.');
+      } else {
+        toast('IA reconheceu a conta' + (rec.vencimento ? ' - venc. ' + fmtData(rec.vencimento) : ''));
+      }
+      if (r.aviso_codigo) toast(r.aviso_codigo, 'erro');
+    };
+
     // ---------- eventos ----------
+    main.querySelector('[data-fechar-aviso]')?.addEventListener('click', () => {
+      avisoEscanear = null;
+      pintar();
+    });
+    main.querySelector('[data-era-nota]')?.addEventListener('click', async (e) => {
+      if (!avisoEscanear?.arquivo) return;
+      const botao = e.currentTarget;
+      botao.disabled = true;
+      botao.textContent = 'Movendo…';
+      try {
+        // Move sem duplicar: apaga a conta criada e abre o editor de nota
+        // com a mesma foto e os dados já lidos. Conta com pagamento
+        // registrado não é apagada em silêncio.
+        if (avisoEscanear.contaId) {
+          const alvo = contas.find((c) => c.id === avisoEscanear.contaId);
+          if ((alvo?.pagamentos || []).length) {
+            toast('Esta conta já tem pagamento registrado. Exclua o pagamento antes de mover.', 'erro');
+            botao.disabled = false;
+            botao.textContent = 'Era nota';
+            return;
+          }
+          await api(`/api/contas/${avisoEscanear.contaId}`, { method: 'DELETE' });
+        }
+        guardarFotoPendente(avisoEscanear.arquivo, {
+          nota: avisoEscanear.nota || null,
+          origem: 'escanear',
+        });
+        avisoEscanear = null;
+        location.hash = '#/nova';
+      } catch (erro) {
+        toast(erro.message || 'Não foi possível mover para Notas.', 'erro');
+        botao.disabled = false;
+        botao.textContent = 'Era nota';
+      }
+    });
+
+    main.querySelectorAll('[data-buscar-codigo]').forEach((input) =>
+      input.addEventListener('change', async () => {
+        const arquivo = input.files?.[0];
+        const contaId = input.dataset.buscarCodigo;
+        input.value = '';
+        if (!arquivo) return;
+        const rotulo = main.querySelector(`[data-buscar-codigo-rotulo="${contaId}"]`);
+        if (rotulo) {
+          rotulo.setAttribute('aria-disabled', 'true');
+          rotulo.lastChild.textContent = ' Buscando…';
+        }
+        input.disabled = true;
+        try {
+          let corpo;
+          if (ehPdf(arquivo)) {
+            const pdf = await prepararPdf(arquivo);
+            corpo = pdf.texto ? { texto_pdf: pdf.texto } : { imagens: pdf.imagensIA };
+            corpo.codigo_qr = pdf.qrPix || '';
+          } else {
+            const [{ ia }, qr] = await Promise.all([
+              prepararImagem(arquivo),
+              decodificarQrArquivo(arquivo),
+            ]);
+            corpo = { imagem: ia, codigo_qr: qr.pix || '' };
+          }
+          let r;
+          try {
+            r = await api(`/api/contas/${contaId}/codigo`, {
+              method: 'POST',
+              body: JSON.stringify(corpo),
+            });
+          } catch (erro) {
+            if (erro.status === 409 && confirm('Esta conta já tem um código salvo. Substituir pelo código deste boleto?')) {
+              r = await api(`/api/contas/${contaId}/codigo`, {
+                method: 'POST',
+                body: JSON.stringify({ ...corpo, sobrescrever: true }),
+              });
+            } else {
+              throw erro;
+            }
+          }
+          toast(
+            r.codigo_origem === 'qr'
+              ? 'Pix puxado do QR code e salvo na conta.'
+              : 'Código encontrado e salvo na conta.'
+          );
+          if (r.aviso_codigo) toast(r.aviso_codigo, 'erro');
+          await pintar();
+        } catch (erro) {
+          toast(erro.message || 'Não achei código neste documento.', 'erro');
+          await pintar();
+        }
+      })
+    );
     main.querySelector('[data-ia-foto]')?.addEventListener('change', async (e) => {
       const arquivo = e.target.files && e.target.files[0];
       if (!arquivo) return;
@@ -233,13 +353,20 @@ export async function renderContas(main) {
       e.target.disabled = true;
       if (rotulo) { rotulo.dataset.rotulo = rotulo.innerHTML; rotulo.textContent = 'Analisando com IA…'; }
       try {
-        const imagem = await paraDataUrl(arquivo);
-        const r = await api('/api/contas/ia', { method: 'POST', body: JSON.stringify({ imagem }) });
-        if (r.ja_existia) toast('Essa nota ja virou conta.');
-        else {
-          const rec = r.reconhecido || {};
-          toast('IA reconheceu a conta' + (rec.vencimento ? ' - venc. ' + fmtData(rec.vencimento) : ''));
-        }
+        const [{ ia, grande }, qr] = await Promise.all([
+          prepararImagem(arquivo),
+          decodificarQrArquivo(arquivo),
+        ]);
+        const r = await api('/api/contas/ia', {
+          method: 'POST',
+          body: JSON.stringify({
+            imagem: ia,
+            codigo_qr: qr.pix || '',
+            documento: grande,
+            documento_nome: arquivo.name || 'boleto.jpg',
+          }),
+        });
+        avisarContaPuxada(r);
         await pintar();
       } catch (erro) {
         toast(erro.message, 'erro');
@@ -263,12 +390,11 @@ export async function renderContas(main) {
         const pdf = await prepararPdf(arquivo);
         if (rotulo) rotulo.textContent = 'Analisando com IA…';
         const corpo = pdf.texto ? { texto_pdf: pdf.texto } : { imagens: pdf.imagensIA };
+        corpo.codigo_qr = pdf.qrPix || '';
+        corpo.documento = pdf.dataUrl;
+        corpo.documento_nome = pdf.nome;
         const r = await api('/api/contas/ia', { method: 'POST', body: JSON.stringify(corpo) });
-        if (r.ja_existia) toast('Essa nota ja virou conta.');
-        else {
-          const rec = r.reconhecido || {};
-          toast('IA reconheceu a conta' + (rec.vencimento ? ' - venc. ' + fmtData(rec.vencimento) : ''));
-        }
+        avisarContaPuxada(r);
         await pintar();
       } catch (erro) {
         toast(erro.message, 'erro');

@@ -20,7 +20,7 @@ const TITULOS = {
   relatorios: 'Relatórios',
   contas: 'Notas e contas',
   caixa: 'Caixa',
-  escanear: 'Escanear nota',
+  escanear: 'Escanear',
 };
 
 function lerRota() {

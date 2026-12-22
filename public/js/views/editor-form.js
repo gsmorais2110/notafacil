@@ -118,6 +118,11 @@ export function formularioHtml(nota) {
               <select id="forma_pagamento" name="forma_pagamento">${opcoesSelect(FORMAS, nota.forma_pagamento, 'Não identificada')}</select>
             </div>
             <div class="campo campo-largo">
+              <label for="codigo_pagamento">Código pra pagar (Pix copia e cola ou linha digitável, opcional)</label>
+              <input id="codigo_pagamento" name="codigo_pagamento" value="${esc(nota.codigo_pagamento || '')}" placeholder="Puxado do QR ou da linha digitável, quando houver" autocomplete="off" spellcheck="false" maxlength="600" />
+              <span class="campo-dica">Vai junto quando esta nota virar conta a pagar.</span>
+            </div>
+            <div class="campo campo-largo">
               <label for="categoria">Categoria</label>
               <input id="categoria" name="categoria" list="lista-categorias" value="${esc(nota.categoria || '')}" placeholder="Ex.: Mercadorias, Insumos, Limpeza" maxlength="60" />
               <datalist id="lista-categorias">
@@ -332,6 +337,7 @@ export function coletarFormulario(editor) {
     data_emissao: texto('data_emissao'),
     valor_total: numeroBR(fd.get('valor_total')),
     forma_pagamento: texto('forma_pagamento'),
+    codigo_pagamento: texto('codigo_pagamento').trim(),
     categoria: texto('categoria'),
     observacoes: texto('observacoes'),
     itens: editor.nota.itens.filter((item) => item.descricao),

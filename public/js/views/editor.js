@@ -10,7 +10,8 @@ import {
   toast,
 } from '../comum.js';
 import { estado } from '../estado.js';
-import { consumirFotoPendente } from '../foto-pendente.js';
+import { consumirFotoPendente, guardarAvisoContas } from '../foto-pendente.js';
+import { decodificarQrArquivo } from '../qr.js';
 import { ehPdf, fmtTamanho, prepararPdf } from '../pdf.js';
 import {
   atualizarTotaisItens,
@@ -35,6 +36,7 @@ function notaVazia() {
     forma_pagamento: '',
     categoria: '',
     observacoes: '',
+    codigo_pagamento: '',
     itens: [],
     tributos: { icms: 0, ipi: 0, pis: 0, cofins: 0, iss: 0, total: 0 },
     alertas: [],
@@ -275,6 +277,10 @@ function paginaEditor() {
         </div>
       </div>
       ${avisoConflito}
+      ${editor.origemEscanear && !editor.id ? `<div class="aviso aviso-identificado" role="status">
+        <div><strong>Identifiquei uma nota.</strong> Confira os dados e salve.${editor.codigoOrigem === 'qr' ? ' O Pix foi puxado do QR code.' : ''}</div>
+        <button class="btn btn-secundario btn-pequeno" type="button" data-era-conta>Era conta</button>
+      </div>` : ''}
 
       <div class="editor-layout">
         <section class="card foto-painel">
@@ -402,6 +408,7 @@ function ligar(main) {
   });
 
   main.querySelector('[data-analisar]')?.addEventListener('click', () => analisar(main));
+  main.querySelector('[data-era-conta]')?.addEventListener('click', () => virarConta(main));
   main.querySelector('[data-remover-pdf]')?.addEventListener('click', () => {
     if (editor.analisando) return;
     if (editor.pdf) {
@@ -441,20 +448,26 @@ function ligar(main) {
   else pararStatus();
 }
 
-async function usarArquivo(main, arquivo) {
+async function usarArquivo(main, arquivo, extras = {}) {
   if (editor?.analisando) {
     toast('Aguarde a leitura terminar para trocar a foto.', 'info');
     return;
   }
   try {
+    editor.arquivoOriginal = arquivo;
     if (ehPdf(arquivo)) {
-      await usarPdf(main, arquivo);
+      await usarPdf(main, arquivo, extras);
       return;
     }
     if (!String(arquivo.type || '').startsWith('image/') && !/\.(jpe?g|png|webp|heic|heif)$/i.test(arquivo.name || '')) {
       throw new Error('Escolha uma imagem ou um PDF.');
     }
-    const { grande, ia, pequena } = await prepararImagem(arquivo);
+    const [{ grande, ia, pequena }, qr] = await Promise.all([
+      prepararImagem(arquivo),
+      decodificarQrArquivo(arquivo),
+    ]);
+    editor.codigoQr = qr.pix || '';
+    editor.codigoQrInvalido = qr.pixInvalido || '';
     editor.fotoData = grande;
     editor.fotoIA = ia;
     editor.thumbData = pequena;
@@ -465,6 +478,15 @@ async function usarArquivo(main, arquivo) {
     editor.erroIA = '';
     editor.conflito = null;
     if (!editor.id) editor.nota = notaVazia();
+    if (extras.nota) {
+      // Veio do Escanear já lido: preenche sem chamar a IA de novo.
+      aplicarNotaLida(extras.nota, extras);
+      pagina(main);
+      ligar(main);
+      toast('Identifiquei uma nota. Confira os dados e salve.', 'ok');
+      return;
+    }
+    if (editor.codigoQr) editor.nota.codigo_pagamento = editor.codigoQr;
     pagina(main);
     ligar(main);
     if (window.innerWidth >= 881) {
@@ -482,9 +504,11 @@ async function usarArquivo(main, arquivo) {
   }
 }
 
-async function usarPdf(main, arquivo) {
+async function usarPdf(main, arquivo, extras = {}) {
   const pdf = await prepararPdf(arquivo);
   editor.pdf = pdf;
+  editor.codigoQr = pdf.qrPix || '';
+  editor.codigoQrInvalido = pdf.qrPixInvalido || '';
   editor.removerPdf = false;
   editor.fotoData = pdf.previa;
   editor.fotoIA = null;
@@ -495,6 +519,14 @@ async function usarPdf(main, arquivo) {
   editor.erroIA = '';
   editor.conflito = null;
   if (!editor.id) editor.nota = notaVazia();
+  if (extras.nota) {
+    aplicarNotaLida(extras.nota, extras);
+    pagina(main);
+    ligar(main);
+    toast('Identifiquei uma nota. Confira os dados e salve.', 'ok');
+    return;
+  }
+  if (editor.codigoQr) editor.nota.codigo_pagamento = editor.codigoQr;
   pagina(main);
   ligar(main);
   if (window.innerWidth >= 881) {
@@ -504,6 +536,74 @@ async function usarPdf(main, arquivo) {
     await analisar(main);
   } else {
     toast('PDF pronto. Preencha os campos e marque Dados conferidos para salvar.', 'ok');
+  }
+}
+
+function aplicarNotaLida(nota, extras = {}) {
+  editor.nota = {
+    ...notaVazia(),
+    ...nota,
+    data_emissao: nota.data_emissao || hojeISO(),
+    itens: Array.isArray(nota.itens) ? nota.itens : [],
+    tributos: nota.tributos || notaVazia().tributos,
+    alertas: Array.isArray(nota.alertas) ? nota.alertas : [],
+    codigo_pagamento: editor.codigoQr || nota.codigo_pagamento || '',
+    conferida: false,
+  };
+  editor.analisado = true;
+  editor.origemEscanear = extras.origem === 'escanear';
+  editor.codigoOrigem = editor.codigoQr ? 'qr' : extras.codigoOrigem || '';
+  if (editor.codigoQrInvalido && !editor.codigoQr) {
+    editor.nota.alertas = [
+      ...editor.nota.alertas,
+      'O QR Pix foi lido, mas não passou na conferência e não foi salvo.',
+    ];
+  }
+}
+
+// Correção em um toque: era conta, não nota. Cria a conta com os dados já
+// lidos e a foto como documento, sem redigitar e sem salvar a nota.
+async function virarConta(main) {
+  if (!editor || editor.analisando || editor.salvando) return;
+  const dados = coletarFormulario(editor) || {};
+  const nota = {
+    ...editor.nota,
+    ...dados,
+    vencimento: editor.nota.vencimento || '',
+    destinatario_cnpj: editor.nota.destinatario_cnpj || '',
+    destinatario_nome: editor.nota.destinatario_nome || '',
+    duplicatas: editor.nota.duplicatas || [],
+  };
+  const botao = main.querySelector('[data-era-conta]');
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = 'Movendo…';
+  }
+  try {
+    const corpo = {
+      nota_extraida: nota,
+      codigo_qr: editor.codigoQr || '',
+      documento: editor.pdf ? editor.pdf.dataUrl : editor.fotoData || '',
+      documento_nome: editor.pdf ? editor.pdf.nome : 'documento.jpg',
+    };
+    const r = await api('/api/contas/ia', { method: 'POST', body: JSON.stringify(corpo) });
+    const conta = (r.contas || [])[0];
+    guardarAvisoContas({
+      contaId: conta?.id || null,
+      arquivo: editor.arquivoOriginal || null,
+      nota,
+      jaExistia: Boolean(r.ja_existia),
+      corrigido: true,
+    });
+    editor = null;
+    pararStatus();
+    location.hash = '#/contas';
+  } catch (erro) {
+    toast(erro.message || 'Não foi possível mover para Contas.', 'erro');
+    if (botao) {
+      botao.disabled = false;
+      botao.textContent = 'Era conta';
+    }
   }
 }
 
@@ -539,20 +639,15 @@ async function analisar(main) {
     controleAnalise = new AbortController();
     const resultado = await api('/api/ia/extrair', {
       method: 'POST',
-      body: JSON.stringify(corpoAnalise),
+      body: JSON.stringify({ ...corpoAnalise, codigo_qr: editor.codigoQr || '' }),
       signal: controleAnalise.signal,
     });
 
     const nota = resultado.nota || {};
-    editor.nota = {
-      ...notaVazia(),
-      ...nota,
-      data_emissao: nota.data_emissao || hojeISO(),
-      itens: Array.isArray(nota.itens) ? nota.itens : [],
-      tributos: nota.tributos || notaVazia().tributos,
-      alertas: Array.isArray(nota.alertas) ? nota.alertas : [],
-      conferida: false,
-    };
+    aplicarNotaLida(nota, { codigoOrigem: resultado.codigo_origem || '' });
+    if (resultado.aviso_codigo) {
+      editor.nota.alertas = [...editor.nota.alertas, resultado.aviso_codigo];
+    }
     editor.analisado = true;
     editor.metaIA = resultado.meta;
     editor.analisando = false;
@@ -607,7 +702,13 @@ async function salvar(main) {
   }
   if (!dados.data_emissao) dados.data_emissao = hojeISO();
 
-  const corpo = { ...dados };
+  const corpo = {
+    ...dados,
+    vencimento: editor.nota.vencimento || '',
+    destinatario_cnpj: editor.nota.destinatario_cnpj || '',
+    destinatario_nome: editor.nota.destinatario_nome || '',
+    duplicatas: editor.nota.duplicatas || [],
+  };
   if (editor.fotoData) {
     corpo.foto = editor.fotoData;
     corpo.thumb = editor.thumbData || editor.fotoData;
@@ -734,6 +835,10 @@ export async function renderEditor(main, id) {
   // analisa automaticamente, igual ao anexar pela câmera/galeria.
   if (!id) {
     const pendente = consumirFotoPendente();
-    if (pendente) await usarArquivo(main, pendente);
+    if (pendente?.arquivo) {
+      editor.arquivoOriginal = pendente.arquivo;
+      editor.origemEscanear = pendente.origem === 'escanear';
+      await usarArquivo(main, pendente.arquivo, pendente);
+    }
   }
 }

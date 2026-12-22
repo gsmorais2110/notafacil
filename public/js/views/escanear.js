@@ -1,5 +1,8 @@
-import { esc, icon } from '../comum.js';
-import { guardarFotoPendente } from '../foto-pendente.js';
+import { aiConfigurada, api, esc, fmtMoeda, icon, toast } from '../comum.js';
+import { estado } from '../estado.js';
+import { guardarAvisoContas, guardarFotoPendente } from '../foto-pendente.js';
+import { decodificarQrArquivo } from '../qr.js';
+import { prepararImagem } from './editor.js';
 
 // Tela de escaneamento (#/escanear): abre a câmera traseira direto, captura
 // a nota e entrega o arquivo para o editor de nova nota (que anexa e dispara
@@ -171,19 +174,19 @@ function telaFallback(main, mensagem) {
       <a class="cabecalho-voltar" href="#/inicio">${icon('voltar', 17)} Voltar</a>
       <div class="cabecalho-pagina">
         <div>
-          <h1>Escanear nota</h1>
-          <p class="subtitulo">Fotografe o cupom inteiro, com o valor total visível.</p>
+          <h1>Escanear</h1>
+          <p class="subtitulo">Fotografe a nota ou o boleto inteiro. Eu identifico e separo: nota vai para Notas, conta vai para Contas.</p>
         </div>
       </div>
       <div class="upload-card">
         <span class="upload-icone">${icon('camera', 31)}</span>
-        <h2>Tirar foto da nota</h2>
+        <h2>Tirar foto do documento</h2>
         <p>${esc(mensagem)}</p>
         <div class="upload-acoes">
           <label class="btn btn-primario btn-anexar" data-camera><input class="input-arquivo" type="file" accept="image/*" capture="environment" data-input-escanear aria-label="Tirar foto" />${icon('camera', 19)} Tirar foto</label>
           <label class="btn btn-secundario btn-anexar" data-galeria><input class="input-arquivo" type="file" accept="image/*" data-input-escanear aria-label="Escolher imagem" />${icon('imagem', 19)} Escolher imagem</label>
         </div>
-        <p class="upload-dica">Depois de fotografar, a IA lê a nota automaticamente e você só confere.</p>
+        <p class="upload-dica">Depois de fotografar, a IA identifica se é nota ou conta e lê os dados automaticamente.</p>
       </div>
     </div>`;
   main.querySelectorAll('[data-input-escanear]').forEach((input) => {
@@ -197,15 +200,161 @@ function telaFallback(main, mensagem) {
 
 function entregar(main, arquivo) {
   pararCamera();
-  guardarFotoPendente(arquivo);
-  location.hash = '#/nova';
+  identificar(main, arquivo);
+}
+
+function telaIdentificando(main, url, segundos = 0) {
+  main.innerHTML = `
+    <div class="escanear" role="dialog" aria-label="Identificando documento">
+      <img class="escanear-previa" src="${esc(url)}" alt="Documento capturado" />
+      <div class="escanear-identificando" role="status">
+        <span class="spinner pequeno" aria-hidden="true"></span>
+        <strong>Identificando o documento…</strong>
+        <span data-identificando-segundos>${segundos ? segundos + 's' : 'Nota ou conta?'}</span>
+      </div>
+    </div>`;
+}
+
+function resumoDocumento(nota) {
+  const partes = [];
+  if (nota?.emitente_nome) partes.push(nota.emitente_nome);
+  if (Number(nota?.valor_total) > 0) partes.push(fmtMoeda(nota.valor_total));
+  if (nota?.vencimento) {
+    const [ano, mes, dia] = String(nota.vencimento).split('-');
+    if (dia) partes.push('vence ' + dia + '/' + mes + '/' + ano);
+  }
+  return partes.join(' · ');
+}
+
+// Depois de capturar: decodifica o QR Pix no aparelho e a IA classifica
+// na mesma leitura. Nota abre o editor preenchido; conta é criada em
+// Contas com a foto como documento; ambíguo pergunta com botões grandes.
+async function identificar(main, arquivo) {
+  const url = URL.createObjectURL(arquivo);
+  if (!aiConfigurada(estado.config?.ai)) {
+    // Sem IA não dá para classificar: fluxo manual de nota, como antes.
+    guardarFotoPendente(arquivo);
+    location.hash = '#/nova';
+    return;
+  }
+  telaIdentificando(main, url);
+  const inicio = Date.now();
+  const timer = setInterval(() => {
+    const alvo = main.querySelector('[data-identificando-segundos]');
+    if (alvo) alvo.textContent = Math.floor((Date.now() - inicio) / 1000) + 's';
+  }, 500);
+  try {
+    const [{ ia, grande }, qr] = await Promise.all([
+      prepararImagem(arquivo),
+      decodificarQrArquivo(arquivo),
+    ]);
+    const resultado = await api('/api/ia/extrair', {
+      method: 'POST',
+      body: JSON.stringify({ imagem: ia, codigo_qr: qr.pix || '' }),
+    });
+    clearInterval(timer);
+    const nota = resultado.nota || {};
+    const extras = {
+      nota,
+      origem: 'escanear',
+      codigoOrigem: resultado.codigo_origem || '',
+    };
+    if (nota.classificacao === 'conta') {
+      await criarContaEscaneada(main, arquivo, grande, nota, qr, url);
+    } else if (nota.classificacao === 'nota') {
+      guardarFotoPendente(arquivo, extras);
+      location.hash = '#/nova';
+    } else {
+      telaAmbigua(main, arquivo, grande, nota, qr, url);
+    }
+  } catch (erro) {
+    clearInterval(timer);
+    telaErroIdentificar(main, arquivo, url, erro);
+  }
+}
+
+async function criarContaEscaneada(main, arquivo, fotoData, nota, qr, url) {
+  const r = await api('/api/contas/ia', {
+    method: 'POST',
+    body: JSON.stringify({
+      nota_extraida: nota,
+      codigo_qr: qr.pix || '',
+      documento: fotoData,
+      documento_nome: arquivo.name || 'boleto.jpg',
+    }),
+  });
+  const conta = (r.contas || [])[0];
+  guardarAvisoContas({
+    contaId: conta?.id || null,
+    arquivo,
+    nota,
+    jaExistia: Boolean(r.ja_existia),
+    avisoCodigo: r.aviso_codigo || '',
+  });
+  location.hash = '#/contas';
+}
+
+function telaAmbigua(main, arquivo, fotoData, nota, qr, url) {
+  main.innerHTML = `
+    <div class="escanear" role="dialog" aria-label="Nota ou conta">
+      <img class="escanear-previa" src="${esc(url)}" alt="Documento capturado" />
+      <div class="escanear-pergunta">
+        <strong>Não tive certeza: é nota ou conta?</strong>
+        ${resumoDocumento(nota) ? `<span>${esc(resumoDocumento(nota))}</span>` : ''}
+        <div class="escanear-escolha">
+          <button class="btn btn-primario btn-grande" type="button" data-e-nota>${icon('recibo', 20)} É nota</button>
+          <button class="btn btn-secundario btn-grande" type="button" data-e-conta>${icon('documento', 20)} É conta</button>
+        </div>
+        <button class="btn btn-fantasma" type="button" data-tirar-outra-ambigua>Tirar outra foto</button>
+      </div>
+    </div>`;
+  main.querySelector('[data-e-nota]')?.addEventListener('click', () => {
+    guardarFotoPendente(arquivo, { nota, origem: 'escanear' });
+    location.hash = '#/nova';
+  });
+  main.querySelector('[data-e-conta]')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = 'Criando conta…';
+    try {
+      await criarContaEscaneada(main, arquivo, fotoData, nota, qr, url);
+    } catch (erro) {
+      toast(erro.message || 'Não foi possível criar a conta.', 'erro');
+      e.target.disabled = false;
+      e.target.textContent = 'É conta';
+    }
+  });
+  main.querySelector('[data-tirar-outra-ambigua]')?.addEventListener('click', () => {
+    renderEscanear(main, { esperaAutomaticoMs: 800 });
+  });
+}
+
+function telaErroIdentificar(main, arquivo, url, erro) {
+  main.innerHTML = `
+    <div class="escanear" role="dialog" aria-label="Não foi possível identificar">
+      <img class="escanear-previa" src="${esc(url)}" alt="Documento capturado" />
+      <div class="escanear-pergunta">
+        <strong>Não consegui identificar este documento.</strong>
+        <span>${esc(erro?.message || 'Tente outra foto, com mais luz e o documento inteiro.')}</span>
+        <div class="escanear-escolha">
+          <button class="btn btn-primario btn-grande" type="button" data-tentar-outra>${icon('camera', 20)} Tirar outra</button>
+          <button class="btn btn-secundario btn-grande" type="button" data-abrir-nota>Abrir como nota</button>
+        </div>
+      </div>
+    </div>`;
+  main.querySelector('[data-tentar-outra]')?.addEventListener('click', () => {
+    renderEscanear(main, { esperaAutomaticoMs: 800 });
+  });
+  main.querySelector('[data-abrir-nota]')?.addEventListener('click', () => {
+    guardarFotoPendente(arquivo);
+    location.hash = '#/nova';
+  });
 }
 
 function telaPrevia(main) {
   pararCamera();
   main.innerHTML = `
     <div class="escanear" role="dialog" aria-label="Foto capturada">
-      <img class="escanear-previa" src="${esc(fotoCapturada.url)}" alt="Foto da nota capturada" />
+      <img class="escanear-previa" src="${esc(fotoCapturada.url)}" alt="Foto do documento capturado" />
       <div class="escanear-barra escanear-barra-baixo">
         <button class="btn btn-secundario" type="button" data-tirar-outra>${icon('camera', 18)} Tirar outra</button>
         <button class="btn btn-primario" type="button" data-usar-foto>${icon('check', 18)} Usar foto</button>
@@ -236,7 +385,7 @@ async function capturar(main, video) {
     telaFallback(main, 'Não foi possível capturar a foto. Use o botão Tirar foto abaixo.');
     return;
   }
-  const arquivo = new File([blob], `nota-${Date.now()}.jpg`, { type: 'image/jpeg' });
+  const arquivo = new File([blob], `documento-${Date.now()}.jpg`, { type: 'image/jpeg' });
   fotoCapturada = { arquivo, url: URL.createObjectURL(blob) };
   telaPrevia(main);
 }
@@ -254,12 +403,12 @@ export async function renderEscanear(main, opcoes = {}) {
   }
 
   main.innerHTML = `
-    <div class="escanear" role="dialog" aria-label="Escanear nota com a câmera">
+    <div class="escanear" role="dialog" aria-label="Escanear documento com a câmera">
       <video class="escanear-video" data-video autoplay playsinline muted></video>
-      <div class="escanear-guia" data-guia aria-hidden="true"><span>Enquadre a nota inteira</span></div>
+      <div class="escanear-guia" data-guia aria-hidden="true"><span>Enquadre o documento inteiro</span></div>
       <div class="escanear-barra escanear-barra-topo">
         <a class="escanear-botao-redondo" href="#/inicio" aria-label="Cancelar e voltar">${icon('x', 20)}</a>
-        <strong>Escanear nota</strong>
+        <strong>Escanear</strong>
         <button class="escanear-botao-redondo" type="button" data-lanterna aria-label="Lanterna" hidden>${icon('raio', 20)}</button>
         <span class="escanear-espaco" data-lanterna-espaco></span>
       </div>
@@ -337,7 +486,7 @@ export async function renderEscanear(main, opcoes = {}) {
       barraProgresso.style.width = `${Math.min(100, (progresso / META_FIRMEZA_MS) * 100)}%`;
     }
   };
-  definirStatus('Mire na nota — a foto sai sozinha quando estiver firme.');
+  definirStatus('Mire na nota ou no boleto — a foto sai sozinha quando estiver firme.');
 
   const analisar = () => {
     if (!automatico || capturando || !stream) return;
@@ -386,14 +535,14 @@ export async function renderEscanear(main, opcoes = {}) {
       definirStatus(
         progresso > META_FIRMEZA_MS * 0.45
           ? 'Quase lá — mantenha firme…'
-          : 'Nota detectada — mantenha firme…'
+          : 'Documento detectado — mantenha firme…'
       );
     } else if (r.quaseDocumento) {
-      definirStatus('Quase lá — aproxime a nota e preencha a guia.');
+      definirStatus('Quase lá — aproxime o documento e preencha a guia.');
     } else if (agora - mirandoDesde > 6000) {
-      definirStatus('Não estou vendo a nota. Aproxime, preencha a guia e procure mais luz.');
+      definirStatus('Não estou vendo o documento. Aproxime, preencha a guia e procure mais luz.');
     } else {
-      definirStatus('Mire na nota — a foto sai sozinha quando estiver firme.');
+      definirStatus('Mire na nota ou no boleto — a foto sai sozinha quando estiver firme.');
     }
   };
 
@@ -410,8 +559,8 @@ export async function renderEscanear(main, opcoes = {}) {
     guia?.classList.remove('detectada', 'quase', 'capturando');
     definirStatus(
       automatico
-        ? 'Mire na nota — a foto sai sozinha quando estiver firme.'
-        : 'Aponte para a nota e toque no botão para capturar.'
+        ? 'Mire na nota ou no boleto — a foto sai sozinha quando estiver firme.'
+        : 'Aponte para o documento e toque no botão para capturar.'
     );
   });
 

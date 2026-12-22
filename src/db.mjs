@@ -1,6 +1,9 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
 import { montarBusca, normalizarBusca, normalizarNota } from './normalizar.mjs';
+import { detectarCodigoPagamento } from './codigo-pagamento.mjs';
+
+export { detectarCodigoPagamento };
 import { assinarImagens } from './storage.mjs';
 
 const { Pool } = pg;
@@ -69,6 +72,8 @@ function notaDaLinha(linha, completa = true, assinadas = null) {
     pdf_tamanho: numero(linha.pdf_tamanho),
     conferida: Boolean(linha.conferida),
     vencimento: linha.vencimento || '',
+    codigo_pagamento: linha.codigo_pagamento || '',
+    codigo_tipo: linha.codigo_tipo || '',
     destinatario_cnpj: linha.destinatario_cnpj || '',
     destinatario_nome: linha.destinatario_nome || '',
     criado_em: linha.criado_em,
@@ -179,6 +184,9 @@ const MIGRACOES = `
   -- Código pra pagar: Pix copia e cola ou linha digitável do boleto.
   ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS codigo_pagamento TEXT NOT NULL DEFAULT '';
   ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS codigo_tipo TEXT NOT NULL DEFAULT '';
+  -- Foto/PDF do boleto anexado à conta (escanear/Puxar com IA).
+  ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS documento_arquivo TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_contas ADD COLUMN IF NOT EXISTS documento_nome TEXT NOT NULL DEFAULT '';
 
   -- Pagamentos registrados de cada conta (parcial ou total), com comprovante.
   CREATE TABLE IF NOT EXISTS notafacil_conta_pagamentos (
@@ -243,6 +251,10 @@ const MIGRACOES = `
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS pdf_nome TEXT NOT NULL DEFAULT '';
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS pdf_paginas INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS pdf_tamanho BIGINT NOT NULL DEFAULT 0;
+  -- Código pra pagar lido na nota (QR Pix/linha digitável): vai junto
+  -- quando a nota vira conta pelo Puxar das notas.
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS codigo_pagamento TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notafacil_notas ADD COLUMN IF NOT EXISTS codigo_tipo TEXT NOT NULL DEFAULT '';
 
 `;
 
@@ -320,8 +332,9 @@ export async function criarNota(db, entrada, arquivos = {}, empresaId = null) {
       observacoes, itens_json, tributos_json, alertas_json, foto_arquivo,
       thumb_arquivo, conferida, busca, criado_em, atualizado_em,
       vencimento, destinatario_cnpj, destinatario_nome, empresa_id,
-      pdf_arquivo, pdf_nome, pdf_paginas, pdf_tamanho
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+      pdf_arquivo, pdf_nome, pdf_paginas, pdf_tamanho,
+      codigo_pagamento, codigo_tipo
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
     RETURNING id`,
     [
       nota.tipo_documento,
@@ -353,6 +366,8 @@ export async function criarNota(db, entrada, arquivos = {}, empresaId = null) {
       arquivos.pdf_nome || '',
       Number(arquivos.pdf_paginas) || 0,
       Number(arquivos.pdf_tamanho) || 0,
+      detectarCodigoPagamento(nota.codigo_pagamento).codigo,
+      detectarCodigoPagamento(nota.codigo_pagamento).tipo,
     ]
   );
 
@@ -410,8 +425,9 @@ export async function atualizarNota(db, id, entrada, arquivos = null, empresaId 
       thumb_arquivo = $17, conferida = $18, busca = $19,
       vencimento = $20, destinatario_cnpj = $21, destinatario_nome = $22,
       pdf_arquivo = $23, pdf_nome = $24, pdf_paginas = $25, pdf_tamanho = $26,
-      atualizado_em = $27
-    WHERE id = $28`,
+      codigo_pagamento = $27, codigo_tipo = $28,
+      atualizado_em = $29
+    WHERE id = $30`,
     [
       nota.tipo_documento,
       nota.emitente_nome,
@@ -439,6 +455,8 @@ export async function atualizarNota(db, id, entrada, arquivos = null, empresaId 
       pdfNome,
       pdfPaginas,
       pdfTamanho,
+      detectarCodigoPagamento(nota.codigo_pagamento).codigo,
+      detectarCodigoPagamento(nota.codigo_pagamento).tipo,
       agoraISO(),
       id,
     ]
@@ -1111,6 +1129,11 @@ export async function excluirEmpresa(db, id) {
     [id]
   );
   for (const f of comprovantes) rows.push({ foto_arquivo: f.comprovante_arquivo, thumb_arquivo: '' });
+  const { rows: documentos } = await db.consultar(
+    "SELECT documento_arquivo FROM notafacil_contas WHERE empresa_id = $1 AND documento_arquivo <> ''",
+    [id]
+  );
+  for (const f of documentos) rows.push({ foto_arquivo: f.documento_arquivo, thumb_arquivo: '' });
   await db.consultar(
     'DELETE FROM notafacil_caixa_lancamentos WHERE caixa_id IN (SELECT id FROM notafacil_caixas WHERE empresa_id = $1)',
     [id]
@@ -1130,6 +1153,8 @@ export async function fotoPermitida(db, nome, empresaId = null) {
      SELECT empresa_id FROM notafacil_caixas WHERE foto_fechamento = $1
      UNION ALL
      SELECT empresa_id FROM notafacil_conta_pagamentos WHERE comprovante_arquivo = $1
+     UNION ALL
+     SELECT empresa_id FROM notafacil_contas WHERE documento_arquivo = $1
      LIMIT 1`,
     [nome]
   );
@@ -1148,19 +1173,6 @@ export const PAGAMENTO_FORMAS = ['pix', 'boleto', 'cartao', 'dinheiro', 'transfe
 
 function roundCentavos(valor) {
   return Math.round((Number(valor) || 0) * 100) / 100;
-}
-
-// Código pra pagar: detecta Pix copia e cola (começa com 000201) ou linha
-// digitável de boleto (47/48 dígitos). Validação leve: nunca bloqueia salvar.
-export function detectarCodigoPagamento(codigo) {
-  const bruto = String(codigo ?? '').trim();
-  if (!bruto) return { codigo: '', tipo: '' };
-  const digitos = bruto.replace(/\D/g, '');
-  if (/^000201/.test(bruto.replace(/\s/g, ''))) return { codigo: bruto.replace(/\s/g, ''), tipo: 'pix' };
-  if (/^[\d.\s-]+$/.test(bruto) && (digitos.length === 47 || digitos.length === 48)) {
-    return { codigo: digitos, tipo: 'boleto' };
-  }
-  return { codigo: bruto.slice(0, 600), tipo: '' };
 }
 
 function pagamentoDaLinha(linha) {
@@ -1236,6 +1248,13 @@ function contaDaLinha(linha) {
     pago_em: linha.pago_em || '',
     codigo_pagamento: linha.codigo_pagamento || '',
     codigo_tipo: linha.codigo_tipo || '',
+    documento_arquivo: linha.documento_arquivo || '',
+    documento_nome: linha.documento_nome || '',
+    documento_url: linha.documento_arquivo
+      ? linha.documento_arquivo.toLowerCase().endsWith('.pdf')
+        ? `/arquivos/${encodeURIComponent(linha.documento_arquivo)}`
+        : `/fotos/${encodeURIComponent(linha.documento_arquivo)}`
+      : '',
     criado_em: linha.criado_em,
     atualizado_em: linha.atualizado_em,
   };
@@ -1332,8 +1351,8 @@ export async function criarConta(db, entrada, empresaId = null, cnpjPadrao = '')
 
   const { rows } = await db.consultar(
     `INSERT INTO notafacil_contas
-      (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, pago_em, codigo_pagamento, codigo_tipo, criado_em, atualizado_em)
-     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,\$13,\$14,\$15,\$15)
+      (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, pago_em, codigo_pagamento, codigo_tipo, documento_arquivo, documento_nome, criado_em, atualizado_em)
+     VALUES (\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,\$13,\$14,\$15,\$16,\$17,\$17)
      RETURNING *`,
     [
       empresaId ?? null,
@@ -1350,6 +1369,8 @@ export async function criarConta(db, entrada, empresaId = null, cnpjPadrao = '')
       pagoEm,
       codigo.codigo,
       codigo.tipo,
+      textoCurto(entrada?.documento_arquivo, 200),
+      textoCurto(entrada?.documento_nome, 200),
       agora,
     ]
   );
@@ -1484,7 +1505,7 @@ export async function excluirPagamento(db, contaId, pagamentoId, empresaId = nul
 export async function excluirConta(db, id, empresaId = null) {
   const conta = await obterConta(db, id, empresaId);
   if (!conta) return { excluida: false, comprovantes: [] };
-  const comprovantes = (conta.pagamentos || []).map((pg) => pg.comprovante_arquivo).filter(Boolean);
+  const comprovantes = [...(conta.pagamentos || []).map((pg) => pg.comprovante_arquivo), conta.documento_arquivo].filter(Boolean);
   await db.consultar('DELETE FROM notafacil_conta_pagamentos WHERE conta_id = \$1', [conta.id]);
   const condicoes = ['id = \$1'];
   const params = [id];
@@ -1519,8 +1540,8 @@ export async function importarContasDasNotas(db, empresaId = null, cnpj = '') {
     const tipoConta = meuCnpj && destinatario && destinatario === meuCnpj ? 'receber' : 'pagar';
     const insercao = await db.consultar(
       `INSERT INTO notafacil_contas
-        (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, criado_em, atualizado_em)
-       VALUES (\$1,\$2,\$3,'aberta',\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$11)
+        (empresa_id, nota_id, tipo, status, cnpj, contraparte, contraparte_cnpj, descricao, valor, vencimento, emissao, codigo_pagamento, codigo_tipo, criado_em, atualizado_em)
+       VALUES (\$1,\$2,\$3,'aberta',\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11,\$12,\$13,\$13)
        ON CONFLICT DO NOTHING`,
       [
         empresaId ?? null,
@@ -1536,12 +1557,71 @@ export async function importarContasDasNotas(db, empresaId = null, cnpj = '') {
         numero(nota.valor_total, 0),
         vencimento,
         emissao,
+        detectarCodigoPagamento(nota.codigo_pagamento).codigo,
+        detectarCodigoPagamento(nota.codigo_pagamento).tipo,
         agoraISO(),
       ]
     );
     criadas += insercao.rowCount || 0;
   }
   return criadas;
+}
+
+// Grava o código pra pagar numa conta existente (Buscar código / QR).
+// Não sobrescreve código existente sem confirmação explícita.
+export async function definirCodigoConta(db, id, codigoBruto, empresaId = null, opcoes = {}) {
+  const conta = await obterConta(db, id, empresaId);
+  if (!conta) return null;
+  const detectado = detectarCodigoPagamento(codigoBruto);
+  if (!detectado.codigo) {
+    const erro = new Error(detectado.motivo || 'Nenhum código válido foi encontrado.');
+    erro.codigo = 'codigo-invalido';
+    throw erro;
+  }
+  if (conta.codigo_pagamento && conta.codigo_pagamento !== detectado.codigo && !opcoes.sobrescrever) {
+    const erro = new Error('Esta conta já tem um código salvo. Confirme para substituir.');
+    erro.codigo = 'codigo-existente';
+    erro.conta = conta;
+    throw erro;
+  }
+  const condicoes = ['id = \$1'];
+  const params = [id];
+  escopoConta(condicoes, params, empresaId);
+  await db.consultar(
+    `UPDATE notafacil_contas SET codigo_pagamento = $${params.length + 1},
+       codigo_tipo = $${params.length + 2}, atualizado_em = $${params.length + 3}
+     WHERE ${condicoes.join(' AND ')}`,
+    [...params, detectado.codigo, detectado.tipo, agoraISO()]
+  );
+  return obterConta(db, id, empresaId);
+}
+
+// Completa conta que já existia com código/documento que faltavam (ex.:
+// escanear o mesmo boleto de novo, agora com QR legível). Devolve true
+// se o documento foi aproveitado.
+async function completarContaExistente(db, conta, nota) {
+  const codigo = detectarCodigoPagamento(nota?.codigo_pagamento || '');
+  let documentoAproveitado = false;
+  const campos = [];
+  const params = [conta.id];
+  if (!conta.codigo_pagamento && codigo.codigo) {
+    params.push(codigo.codigo, codigo.tipo);
+    campos.push(`codigo_pagamento = $${params.length - 1}`, `codigo_tipo = $${params.length}`);
+  }
+  if (!conta.documento_arquivo && nota?.documento_arquivo) {
+    params.push(textoCurto(nota.documento_arquivo, 200), textoCurto(nota.documento_nome, 200));
+    campos.push(`documento_arquivo = $${params.length - 1}`, `documento_nome = $${params.length}`);
+    documentoAproveitado = true;
+  }
+  if (campos.length) {
+    params.push(agoraISO());
+    campos.push(`atualizado_em = $${params.length}`);
+    await db.consultar(
+      `UPDATE notafacil_contas SET ${campos.join(', ')} WHERE id = \$1`,
+      params
+    );
+  }
+  return documentoAproveitado;
 }
 
 // Conta reconhecida pela IA a partir de uma nota (foto ou nota ja salva).
@@ -1558,9 +1638,35 @@ export async function criarContaDaNotaIA(db, nota, empresaId = null, cnpj = '') 
     emissao;
 
   const notaId = nota?.id ? numero(nota.id) : null;
+  const codigoDetectado = detectarCodigoPagamento(nota?.codigo_pagamento || '');
+
+  // Duplicidade: mesma nota, ou mesmo código de pagamento (escanear o
+  // mesmo boleto de novo) dentro do escopo da empresa.
+  let existente = null;
   if (notaId) {
-    const { rows } = await db.consultar('SELECT 1 FROM notafacil_contas WHERE nota_id = \$1 LIMIT 1', [notaId]);
-    if (rows.length) return { jaExistia: true, contas: [] };
+    const condicoes = ['nota_id = \$1'];
+    const params = [notaId];
+    escopoConta(condicoes, params, empresaId);
+    const { rows } = await db.consultar(
+      `SELECT * FROM notafacil_contas WHERE ${condicoes.join(' AND ')} LIMIT 1`,
+      params
+    );
+    if (rows[0]) existente = contaDaLinha(rows[0]);
+  }
+  if (!existente && codigoDetectado.codigo) {
+    const condicoes = ['codigo_pagamento = \$1', "status <> 'cancelada'"];
+    const params = [codigoDetectado.codigo];
+    escopoConta(condicoes, params, empresaId);
+    const { rows } = await db.consultar(
+      `SELECT * FROM notafacil_contas WHERE ${condicoes.join(' AND ')} ORDER BY id DESC LIMIT 1`,
+      params
+    );
+    if (rows[0]) existente = contaDaLinha(rows[0]);
+  }
+  if (existente) {
+    const documentoAproveitado = await completarContaExistente(db, existente, nota);
+    const completa = await obterConta(db, existente.id, empresaId);
+    return { jaExistia: true, contas: completa ? [completa] : [], documentoAproveitado };
   }
 
   const contraparte = textoCurto(nota?.contraparte || nota?.emitente_nome || '', 200);
@@ -1584,12 +1690,14 @@ export async function criarContaDaNotaIA(db, nota, empresaId = null, cnpj = '') 
       vencimento,
       emissao,
       codigo_pagamento: nota?.codigo_pagamento || '',
+      documento_arquivo: nota?.documento_arquivo || '',
+      documento_nome: nota?.documento_nome || '',
       nota_id: notaId,
     },
     empresaId,
     meuCnpj
   );
-  return { jaExistia: false, contas: [conta] };
+  return { jaExistia: false, contas: [conta], documentoAproveitado: Boolean(nota?.documento_arquivo) };
 }
 
 

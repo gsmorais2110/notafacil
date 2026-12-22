@@ -18,7 +18,7 @@
   ],
   "id": "/escanear",
   "lang": "pt-BR",
-  "name": "Escanear nota — NotaFácil",
+  "name": "Escanear — NotaFácil",
   "scope": "/",
   "short_name": "Escanear",
   "start_url": "/#/escanear",
